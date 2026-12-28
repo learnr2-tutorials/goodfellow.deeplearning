@@ -1,0 +1,1199 @@
+---
+title: "Numerical Computation"
+subtitle: "Overflow and underflow in the softmax, condition numbers, gradient descent and its step size, Newton's method, and least squares under a norm constraint."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 4
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.linalg import hilbert
+from scipy.special import logsumexp
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 4: Numerical Computation](https://www.deeplearningbook.org/contents/numerical.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to make the softmax function safe from overflow and underflow, to measure how badly a matrix can magnify errors, and to minimize a least-squares loss by gradient descent and by Newton's method, with and without a constraint. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `numerical-computation`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Numerical Computation"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named numerical-computation. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Numerical Computation\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Most of the computing in machine learning improves a guess at the answer step by step, rather than writing the answer down as a formula. The two jobs that come up most are optimization, which finds the input that makes a function smallest or largest, and solving sets of linear equations.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `hilbert` from `scipy.linalg`, and `logsumexp` from `scipy.special`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, hilbert from scipy.linalg, and logsumexp from scipy.special. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.linalg import hilbert
+from scipy.special import logsumexp
+```
+
+###
+
+A computer has only finitely many bit patterns with which to stand for infinitely many real numbers. So nearly every real number it stores is slightly wrong, and the errors can pile up over many operations.
+
+## Overflow, underflow and conditioning
+
+Rounding error is usually tiny, but a few calculations turn it into an answer that is infinite, undefined, or far from the truth. This section breaks and then repairs the softmax function, and measures how much a matrix can magnify small errors.
+
+### Exercise 1
+
+Start a new chunk that shows four facts about 64-bit floating-point numbers: the largest one, the smallest positive normal one, the machine epsilon, and the natural log of the largest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that shows four facts about 64-bit floating-point numbers: the largest one, the smallest positive normal one, the machine epsilon, and the natural log of the largest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-1-answer
+#| echo: true
+info = np.finfo(np.float64)
+pd.Series({
+    "largest": info.max,
+    "smallest normal": info.tiny,
+    "machine epsilon": info.eps,
+    "log of largest": np.log(info.max)
+})
+```
+
+###
+
+The machine epsilon, about 2.2 × 10^-16, is the gap between 1 and the next number a 64-bit float can hold, so every stored number carries about 16 significant digits. Since the log of the largest float is about 709.78, the exponential of any larger number cannot be stored.
+
+### Exercise 2
+
+Change the code to compute the exponential of 709, 710, -745, and -746, with NumPy's overflow warning turned off. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-2
+#| echo: false
+learnr2::question(
+  "Change the code to compute the exponential of 709, 710, -745, and -746, with NumPy's overflow warning turned off. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-2-answer
+#| echo: true
+with np.errstate(over="ignore"):
+    values = np.exp(np.array([709, 710, -745, -746]))
+values
+```
+
+###
+
+The exponential of 710 becomes infinity, which is *overflow*, and the exponential of -746 becomes exactly 0, which is *underflow*. Either one can ruin a calculation, since infinity minus infinity is not a number and the log of 0 is minus infinity.
+
+### Exercise 3
+
+Change the code to define `softmax()`, which divides the exponential of each entry of a vector by the sum of all the exponentials. Show the softmax of (1, 2, 3) and its sum. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-3
+#| echo: false
+learnr2::question(
+  "Change the code to define softmax(), which divides the exponential of each entry of a vector by the sum of all the exponentials. Show the softmax of (1, 2, 3) and its sum. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-3-answer
+#| echo: true
+def softmax(x):
+    return np.exp(x) / np.sum(np.exp(x))
+
+p = softmax(np.array([1, 2, 3]))
+print(np.round(p, 3), p.sum())
+```
+
+###
+
+The *softmax function* turns any vector of scores into probabilities that are positive and add up to 1, here 0.090, 0.245, and 0.665. Networks that choose among several classes use it to give a probability to each class.
+
+### Exercise 4
+
+Change the code to apply `softmax()` to the vectors (c, c, c) for c equal to -1000, -10, 0, 10, and 1000, with NumPy's warnings turned off. Show one row per value of c. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-4
+#| echo: false
+learnr2::question(
+  "Change the code to apply softmax() to the vectors (c, c, c) for c equal to -1000, -10, 0, 10, and 1000, with NumPy's warnings turned off. Show one row per value of c. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-4-answer
+#| echo: true
+def softmax(x):
+    return np.exp(x) / np.sum(np.exp(x))
+
+with np.errstate(all="ignore"):
+    rows = {c: softmax(np.full(3, c)) for c in [-1000, -10, 0, 10, 1000]}
+pd.DataFrame(rows, index=["p1", "p2", "p3"]).T.round(4)
+```
+
+###
+
+On paper every row is one third, one third, and one third, and that is what the middle three rows show. At -1000 every exponential underflows to 0, at 1000 every one overflows to infinity, and both 0 divided by 0 and infinity divided by infinity give `NaN`, not a number.
+
+### Exercise 5
+
+Change `softmax()` to subtract the largest entry from every entry before taking exponentials, and apply it to the same five vectors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-5
+#| echo: false
+learnr2::question(
+  "Change softmax() to subtract the largest entry from every entry before taking exponentials, and apply it to the same five vectors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-5-answer
+#| echo: true
+def softmax(x):
+    z = x - np.max(x)
+    return np.exp(z) / np.sum(np.exp(z))
+
+rows = {c: softmax(np.full(3, c)) for c in [-1000, -10, 0, 10, 1000]}
+pd.DataFrame(rows, index=["p1", "p2", "p3"]).T.round(4)
+```
+
+###
+
+Subtracting the same number from every entry leaves the softmax unchanged on paper, and now all five rows are correct. The largest exponential is now that of 0, which cannot overflow, and the sum is at least 1, so it cannot underflow to 0.
+
+### Exercise 6
+
+Change the code to find the log of the softmax of (0, -1000) in two ways: by taking the log of `softmax()`, and directly, as each entry minus the log of the sum of the exponentials, using **SciPy**'s log-sum-exp. Turn off NumPy's warnings. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-6
+#| echo: false
+learnr2::question(
+  "Change the code to find the log of the softmax of (0, -1000) in two ways: by taking the log of softmax(), and directly, as each entry minus the log of the sum of the exponentials, using SciPy's log-sum-exp. Turn off NumPy's warnings. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-6-answer
+#| echo: true
+def softmax(x):
+    z = x - np.max(x)
+    return np.exp(z) / np.sum(np.exp(z))
+
+x = np.array([0, -1000])
+with np.errstate(all="ignore"):
+    print(np.log(softmax(x)))
+print(x - logsumexp(x))
+```
+
+###
+
+The second probability, the exponential of -1000, underflows to 0 even in the safe softmax, so its log comes out as minus infinity. Working on the log scale throughout gives the right answer, -1000, which is why libraries such as **SciPy** and **PyTorch** offer log-sum-exp and log-softmax functions.
+
+### Exercise 7
+
+In your own words, what is underflow?
+
+```{r}
+#| label: overflow-underflow-and-conditioning-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is underflow?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Underflow happens when a number is so close to zero that the computer rounds it to exactly zero. It matters because many calculations, such as dividing by a number or taking its log, behave very differently at zero than at a tiny positive number.
+
+###
+
+The book leaves most such numerical details to the libraries, and most readers can rely on them. Anyone who writes a new low-level routine, though, has to guard against overflow and underflow in the way the safe softmax does.
+
+### Exercise 8
+
+Change the code to show the eigenvalues and the condition number of two matrices: `A`, with rows (2, 1) and (1, 2), and `B`, with rows (1, 0.99) and (0.99, 1). Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-8
+#| echo: false
+learnr2::question(
+  "Change the code to show the eigenvalues and the condition number of two matrices: A, with rows (2, 1) and (1, 2), and B, with rows (1, 0.99) and (0.99, 1). Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-8-answer
+#| echo: true
+A = np.array([[2, 1], [1, 2]])
+B = np.array([[1, 0.99], [0.99, 1]])
+pd.DataFrame({
+    "eigenvalues": [np.linalg.eigvalsh(M).round(3) for M in (A, B)],
+    "condition_number": [round(np.linalg.cond(M), 3) for M in (A, B)]
+}, index=["A", "B"])
+```
+
+###
+
+The *condition number* of a symmetric matrix is the ratio of its largest eigenvalue to its smallest, in absolute value: 3 for `A` and 199 for `B`. It measures how quickly the answer to a linear system can change when its inputs change a little.
+
+### Exercise 9
+
+Change the code to solve M x = (1, 1) and M x = (1.001, 0.999) for M equal to `A` and to `B`. For each matrix, divide the relative change in x by the relative change in the right-hand side. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-9
+#| echo: false
+learnr2::question(
+  "Change the code to solve M x = (1, 1) and M x = (1.001, 0.999) for M equal to A and to B. For each matrix, divide the relative change in x by the relative change in the right-hand side. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-9-answer
+#| echo: true
+A = np.array([[2, 1], [1, 2]])
+B = np.array([[1, 0.99], [0.99, 1]])
+y = np.array([1, 1])
+y_moved = np.array([1.001, 0.999])
+rows = []
+for M in (A, B):
+    x, x_moved = np.linalg.solve(M, y), np.linalg.solve(M, y_moved)
+    change_x = np.linalg.norm(x_moved - x) / np.linalg.norm(x)
+    change_y = np.linalg.norm(y_moved - y) / np.linalg.norm(y)
+    rows.append(round(change_x / change_y, 3))
+pd.Series(rows, index=["A", "B"])
+```
+
+###
+
+A change of 0.1% in the right-hand side moves the solution by 0.3% for `A` but by 19.9% for `B`, magnifications equal to the two condition numbers. This sensitivity belongs to the matrix itself, so it appears even when every step is computed exactly.
+
+### Exercise 10
+
+Change the code to return to Chapter 2's Hilbert matrices. For sizes 2 to 12, set x to all ones and b = H x, then solve for x. Show the condition number, the relative error, and the condition number times the machine epsilon. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-10
+#| echo: false
+learnr2::question(
+  "Change the code to return to Chapter 2's Hilbert matrices. For sizes 2 to 12, set x to all ones and b = H x, then solve for x. Show the condition number, the relative error, and the condition number times the machine epsilon. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-10-answer
+#| echo: true
+eps = np.finfo(np.float64).eps
+rows = []
+for n in range(2, 13):
+    H = hilbert(n)
+    x = np.ones(n)
+    solved = np.linalg.solve(H, H @ x)
+    rows.append({
+        "n": n,
+        "condition_number": np.linalg.cond(H),
+        "relative_error": np.linalg.norm(solved - x) / np.linalg.norm(x),
+        "cond_times_eps": np.linalg.cond(H) * eps
+    })
+hilberts = pd.DataFrame(rows)
+hilberts
+```
+
+###
+
+The condition number climbs from 19.28 at size 2 to around 10^16 at size 12, the reciprocal of the machine epsilon. Rounding the inputs alone introduces a relative error of about one machine epsilon, so the condition number times the epsilon is a rough ceiling on the solution's error.
+
+### Exercise 11
+
+Change the code to plot the relative error and the condition number times the machine epsilon against the size of the matrix, on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot the relative error and the condition number times the machine epsilon against the size of the matrix, on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-11-answer
+#| echo: true
+#| fig-alt: "Line plot on a log scale of two quantities against Hilbert matrix size from 2 to 12, the relative error of the solution and the condition number times the machine epsilon, both rising steeply with the error line below the other."
+eps = np.finfo(np.float64).eps
+rows = []
+for n in range(2, 13):
+    H = hilbert(n)
+    x = np.ones(n)
+    solved = np.linalg.solve(H, H @ x)
+    rows.append({
+        "n": n,
+        "condition_number": np.linalg.cond(H),
+        "relative_error": np.linalg.norm(solved - x) / np.linalg.norm(x),
+        "cond_times_eps": np.linalg.cond(H) * eps
+    })
+hilberts = pd.DataFrame(rows)
+
+fig, ax = plt.subplots()
+ax.plot(hilberts["n"], hilberts["relative_error"], marker="o", label="relative error")
+ax.plot(hilberts["n"], hilberts["cond_times_eps"], marker="s", label="condition number × epsilon")
+ax.set_yscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+The two lines climb side by side, each by about 15 factors of 10, with the error below the ceiling at every size. The error grows because the matrix magnifies rounding error, not because the solver gets worse.
+
+### Exercise 12
+
+Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: overflow-underflow-and-conditioning-12-answer
+#| echo: true
+#| fig-alt: "Finished line plot on a log scale of the relative error in solving Hilbert systems of size 2 to 12, together with the condition number times the machine epsilon, showing that the error stays below that ceiling and grows at the same rate, from about 10 to the minus 16 to about 0.1."
+eps = np.finfo(np.float64).eps
+rows = []
+for n in range(2, 13):
+    H = hilbert(n)
+    x = np.ones(n)
+    solved = np.linalg.solve(H, H @ x)
+    rows.append({
+        "n": n,
+        "condition_number": np.linalg.cond(H),
+        "relative_error": np.linalg.norm(solved - x) / np.linalg.norm(x),
+        "cond_times_eps": np.linalg.cond(H) * eps
+    })
+hilberts = pd.DataFrame(rows)
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(hilberts["n"], hilberts["relative_error"], marker="o", linewidth=2, label="Relative error of the solution")
+ax.plot(hilberts["n"], hilberts["cond_times_eps"], marker="s", linewidth=2, linestyle="--", label="Condition number × machine epsilon")
+ax.set_yscale("log")
+fig.suptitle("Solution Error and Condition Number of Hilbert Matrices", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("The error grows in step with the condition number and stays under its ceiling", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Size of the Hilbert matrix (n by n)")
+ax.set_ylabel("Relative error (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: computed Hilbert systems with x set to all ones, 64-bit floats", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+A matrix whose condition number nears the reciprocal of the machine epsilon is, for the computer, as good as singular. Poorly conditioned matrices magnify errors already present in the data, and the arithmetic of the solver adds a little more.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows, on a log scale, the relative error in solving Hilbert systems of size 2 to 12 and the condition number times the machine epsilon. Both rise steeply with the size of the matrix, and the error stays below the other line at every size.
+
+###
+
+The same idea returns in optimization, where the matrix of second derivatives has a condition number of its own. When that number is large, gradient descent struggles, which the next section shows.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add overflow, underflow, and condition numbers
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: overflow-underflow-and-conditioning-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add overflow, underflow, and condition numbers In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+numerical-computation $ git log --oneline -3
+5e2a9c1 Add overflow, underflow, and condition numbers
+b81d4f7 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+**Theano**, one of the first deep learning libraries, found many unstable expressions in a user's code and replaced them with stable ones automatically. Its successors, **PyTorch**, **TensorFlow**, and **JAX**, instead supply stable building blocks such as log-softmax.
+
+## Gradient-based optimization
+
+Training a network means making a loss function as small as possible, and nearly every method for that follows the gradient downhill. This section minimizes the chapter's own example, half the squared length of Ax − b, by gradient descent, by Newton's method, and with the solution held inside the unit ball.
+
+### Exercise 1
+
+Start a new chunk that simulates `A` and `b` as below, with seed 1. Show the shape of `A`, the least-squares solution from a linear solver, its length, and the loss f(x) = ½ ‖Ax − b‖² there. Render.
+
+```default
+A: 50 by 3, standard normal entries, with its columns multiplied by 1, 2, and 4
+b: A times (1, -2, 0.5), plus standard normal noise
+draw A first, then the noise
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that simulates A and b as below, with seed 1. Show the shape of A, the least-squares solution from a linear solver, its length, and the loss f(x) = ½ ‖Ax − b‖² there. Render. A: 50 by 3, standard normal entries, with its columns multiplied by 1, 2, and 4 b: A times (1, -2, 0.5), plus standard normal noise draw A first, then the noise In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+x_best = np.linalg.lstsq(A, b, rcond=None)[0]
+print(A.shape)
+print(np.round(x_best, 3), round(np.linalg.norm(x_best), 3), round(loss(x_best), 3))
+```
+
+###
+
+The function being minimized is the *objective function*, and when it is minimized it is also called the *cost*, *loss*, or *error function*. Here the lowest loss is 22.509, at x = (1.422, -1.857, 0.537), close to the (1, -2, 0.5) that made `b`.
+
+### Exercise 2
+
+Change the code to compute the gradient of the loss at x = 0 in two ways: by the formula Aᵀ(Ax − b), and by central finite differences with a step of 0.000001 in each coordinate. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-2
+#| echo: false
+learnr2::question(
+  "Change the code to compute the gradient of the loss at x = 0 in two ways: by the formula Aᵀ(Ax − b), and by central finite differences with a step of 0.000001 in each coordinate. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+x = np.zeros(3)
+h = 1e-6
+formula = A.T @ (A @ x - b)
+finite = np.array([(loss(x + h * e) - loss(x - h * e)) / (2 * h) for e in np.eye(3)])
+print(np.round(formula, 3))
+print(np.round(finite, 3))
+```
+
+###
+
+The *gradient* is the vector of partial derivatives, here (-45.452, 277.622, -253.551), and it points in the direction in which the loss rises fastest. Moving a small step in the opposite direction lowers the loss, which is the idea behind *gradient descent*.
+
+### Exercise 3
+
+Change the code to compute the Hessian of the loss, AᵀA, and show its eigenvalues, its condition number, and one over its largest eigenvalue. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-3
+#| echo: false
+learnr2::question(
+  "Change the code to compute the Hessian of the loss, AᵀA, and show its eigenvalues, its condition number, and one over its largest eigenvalue. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-3-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+hessian = A.T @ A
+eigenvalues = np.linalg.eigvalsh(hessian)
+print(np.round(eigenvalues, 3))
+print(round(eigenvalues.max() / eigenvalues.min(), 3), round(1 / eigenvalues.max(), 5))
+```
+
+###
+
+The *Hessian* holds the second derivatives, and each eigenvalue is the curvature of the loss along its eigenvector, from 37.467 to 627.714. The curvatures differ by a factor of 16.754, so a step size safe in the steepest direction, about 1 / 627.714 = 0.00159, is small for the flattest.
+
+### Exercise 4
+
+Change the code to find the step size that lowers the loss most along the negative gradient at x = 0, which is gᵀg / gᵀHg for the gradient g and Hessian H. Show it and the loss before and after that one step. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-4
+#| echo: false
+learnr2::question(
+  "Change the code to find the step size that lowers the loss most along the negative gradient at x = 0, which is gᵀg / gᵀHg for the gradient g and Hessian H. Show it and the loss before and after that one step. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-4-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+x = np.zeros(3)
+g = A.T @ (A @ x - b)
+hessian = A.T @ A
+step = (g @ g) / (g @ hessian @ g)
+print(round(step, 5))
+print(round(loss(x), 3), round(loss(x - step * g), 3))
+```
+
+###
+
+The best step here, 0.003, lies between one over the largest eigenvalue and one over the smallest, and it cuts the loss from 380.709 to 165.592. Trying several step sizes along the gradient and keeping the best is a *line search*, but a constant step, the *learning rate*, is the more common choice.
+
+### Exercise 5
+
+Change the code to run gradient descent from x = 0 with a learning rate of 0.002, stopping when the length of the gradient falls below 0.000001. Show the number of steps and the final x. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-5
+#| echo: false
+learnr2::question(
+  "Change the code to run gradient descent from x = 0 with a learning rate of 0.002, stopping when the length of the gradient falls below 0.000001. Show the number of steps and the final x. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-5-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+x = np.zeros(3)
+steps = 0
+while np.linalg.norm(A.T @ (A @ x - b)) > 1e-6:
+    x = x - 0.002 * A.T @ (A @ x - b)
+    steps += 1
+print(steps, np.round(x, 3))
+```
+
+###
+
+After 229 steps gradient descent reaches the same x as the linear solver, (1.422, -1.857, 0.537). This is the chapter's Algorithm 4.1, and the method itself goes back to Augustin-Louis Cauchy in 1847.
+
+### Exercise 6
+
+Change the code to run 100 steps of gradient descent from x = 0 at each learning rate below, and show the loss minus its lowest value, 22.509, after 1, 10, 50, and 100 steps. Render.
+
+```default
+learning rates: 0.0005, 0.001, 0.002, 0.003, 0.0035
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-6
+#| echo: false
+learnr2::question(
+  "Change the code to run 100 steps of gradient descent from x = 0 at each learning rate below, and show the loss minus its lowest value, 22.509, after 1, 10, 50, and 100 steps. Render. learning rates: 0.0005, 0.001, 0.002, 0.003, 0.0035 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-6-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+lowest = loss(np.linalg.lstsq(A, b, rcond=None)[0])
+excess = {}
+for rate in [0.0005, 0.001, 0.002, 0.003, 0.0035]:
+    x, path = np.zeros(3), []
+    for _ in range(100):
+        x = x - rate * A.T @ (A @ x - b)
+        path.append(loss(x) - lowest)
+    excess[rate] = path
+pd.DataFrame(excess, index=np.arange(1, 101)).loc[[1, 10, 50, 100]].T
+```
+
+###
+
+Larger steps converge faster up to 0.003, where the excess loss after 100 steps is around 10^-9, but at 0.0035 it explodes past 10^17. Each step multiplies the error along the steepest direction by 1 minus the learning rate times 627.714, which is larger than 1 in size once the rate passes 2 / 627.714 = 0.00319.
+
+### Exercise 7
+
+Change the code to take one step of Newton's method from x = 0, subtracting the inverse Hessian times the gradient. Show the new x, whether it matches the linear solver's answer, and the length of the gradient there. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-7
+#| echo: false
+learnr2::question(
+  "Change the code to take one step of Newton's method from x = 0, subtracting the inverse Hessian times the gradient. Show the new x, whether it matches the linear solver's answer, and the length of the gradient there. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-7-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+x = np.zeros(3)
+g = A.T @ (A @ x - b)
+x_newton = x - np.linalg.solve(A.T @ A, g)
+print(np.round(x_newton, 3))
+print(np.allclose(x_newton, np.linalg.lstsq(A, b, rcond=None)[0]))
+print(np.linalg.norm(A.T @ (A @ x_newton - b)) < 1e-9)
+```
+
+###
+
+Newton's method fits a quadratic to the loss and jumps to its minimum, and since this loss is exactly quadratic, one step lands on the answer that took gradient descent 229. Methods that use only the gradient are *first-order*, while those that also use the Hessian, like Newton's method, are *second-order*.
+
+### Exercise 8
+
+Change the code to minimize the loss subject to xᵀx ≤ 1, by the rule below. Show the final λ, x, the length of x, and the loss. Render.
+
+```default
+start with λ = 0, and repeat 200 times:
+  x = the solution of (AᵀA + 2λI) x = Aᵀb
+  λ = the larger of 0 and λ + 10 (xᵀx − 1)
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-8
+#| echo: false
+learnr2::question(
+  "Change the code to minimize the loss subject to xᵀx ≤ 1, by the rule below. Show the final λ, x, the length of x, and the loss. Render. start with λ = 0, and repeat 200 times: x = the solution of (AᵀA + 2λI) x = Aᵀb λ = the larger of 0 and λ + 10 (xᵀx − 1) In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-8-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+lam = 0.0
+for _ in range(200):
+    x = np.linalg.solve(A.T @ A + 2 * lam * np.eye(3), A.T @ b)
+    lam = max(0.0, lam + 10 * (x @ x - 1))
+print(round(lam, 3), np.round(x, 3))
+print(round(np.linalg.norm(x), 6), round(loss(x), 3))
+```
+
+###
+
+The unconstrained answer has length 2.400, outside the unit ball, so the constraint is *active* and the solution sits on its edge, with length 1 and a loss of 122.695. The *Karush-Kuhn-Tucker* approach adds λ (xᵀx − 1) to the loss and raises λ, here to 81.932, until the penalty pulls x back to the boundary.
+
+### Exercise 9
+
+Change the code to solve the same problem by projected gradient descent: 2,000 steps from x = 0 with a learning rate of 0.002, and after each step, if x is longer than 1, divide it by its length. Show x and the loss. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: gradient-based-optimization-9
+#| echo: false
+learnr2::question(
+  "Change the code to solve the same problem by projected gradient descent: 2,000 steps from x = 0 with a learning rate of 0.002, and after each step, if x is longer than 1, divide it by its length. Show x and the loss. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-9-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+x = np.zeros(3)
+for _ in range(2_000):
+    x = x - 0.002 * A.T @ (A @ x - b)
+    x = x / max(1.0, np.linalg.norm(x))
+print(np.round(x, 3), round(loss(x), 3))
+```
+
+###
+
+Stepping downhill and then pulling the point back into the allowed set gives the same x, (0.256, -0.897, 0.361), and the same loss, 122.695. The KKT conditions describe this point: the gradient of the penalized loss is zero, λ is not negative, and λ times (xᵀx − 1) is zero.
+
+### Exercise 10
+
+Change the code to plot the loss minus its lowest value against the step number, from 1 to 100, for each of the five learning rates, with a log scale on the vertical axis. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gradient-based-optimization-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the loss minus its lowest value against the step number, from 1 to 100, for each of the five learning rates, with a log scale on the vertical axis. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-10-answer
+#| echo: true
+#| fig-alt: "Line plot on a log scale of the loss minus its lowest value against gradient descent step from 1 to 100, with five lines for five learning rates, four falling at different speeds and one rising steeply."
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+lowest = loss(np.linalg.lstsq(A, b, rcond=None)[0])
+excess = {}
+for rate in [0.0005, 0.001, 0.002, 0.003, 0.0035]:
+    x, path = np.zeros(3), []
+    for _ in range(100):
+        x = x - rate * A.T @ (A @ x - b)
+        path.append(loss(x) - lowest)
+    excess[rate] = path
+
+fig, ax = plt.subplots()
+for rate, path in excess.items():
+    ax.plot(np.arange(1, 101), path, label=rate)
+ax.set_yscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+The four smaller rates all fall, and the larger the rate, the faster the fall. On a log scale a straight line means a change by the same factor at every step, and the line for 0.0035 rises almost straight.
+
+### Exercise 11
+
+Finish the plot. Mark the five learning rates in the legend, outside the lines. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gradient-based-optimization-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the five learning rates in the legend, outside the lines. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-based-optimization-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot on a log scale of the excess loss of gradient descent against step number from 1 to 100 for learning rates 0.0005, 0.001, 0.002, 0.003, and 0.0035, showing that larger rates converge faster up to 0.003 while 0.0035 diverges, its excess loss passing 10 to the 17."
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 3)) * np.array([1, 2, 4])
+b = A @ np.array([1, -2, 0.5]) + rng.normal(size=50)
+
+def loss(x):
+    return 0.5 * np.sum((A @ x - b) ** 2)
+
+lowest = loss(np.linalg.lstsq(A, b, rcond=None)[0])
+excess = {}
+for rate in [0.0005, 0.001, 0.002, 0.003, 0.0035]:
+    x, path = np.zeros(3), []
+    for _ in range(100):
+        x = x - rate * A.T @ (A @ x - b)
+        path.append(loss(x) - lowest)
+    excess[rate] = path
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for rate, path in excess.items():
+    ax.plot(np.arange(1, 101), path, linewidth=2, label=f"Learning rate {rate}")
+ax.set_yscale("log")
+fig.suptitle("Excess Loss of Gradient Descent by Step and Learning Rate", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Bigger steps converge faster until 0.0035, which overshoots and diverges", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Gradient descent step")
+ax.set_ylabel("Loss minus its lowest value (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="center left", bbox_to_anchor=(1, 0.5), fontsize=8.5)
+fig.text(0.01, 0.01, "Source: simulated least-squares problem, A is 50 by 3, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The fastest rate that converges, 0.003, sits just below the edge at 0.00319 where gradient descent starts to diverge. The largest eigenvalue of the Hessian sets that edge, while the smallest sets how slowly the flattest direction converges, so the condition number limits how fast gradient descent can go.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: gradient-based-optimization-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows, on a log scale, how far the loss is above its minimum at each of 100 steps of gradient descent, for five learning rates. The four smaller rates converge, faster as the rate grows up to 0.003, while 0.0035 overshoots and its excess loss grows past 10^17.
+
+###
+
+Real networks have losses that are not quadratic, with many local minima and saddle points surrounded by flat regions. Training therefore settles for a loss that is very low rather than one proven to be the minimum, and the book's later chapters do without the guarantees that convex problems like this one give.
+
+## Summary
+
+This tutorial covered [Chapter 4: Numerical Computation](https://www.deeplearningbook.org/contents/numerical.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, and **Matplotlib** to make the softmax function safe from overflow and underflow, to measure how badly a matrix can magnify errors, and to minimize a least-squares loss by gradient descent and by Newton's method, with and without a constraint.
+
+For convex optimization, the chapter recommends [*Convex Optimization*](https://web.stanford.edu/~boyd/cvxbook/) by Stephen Boyd and Lieven Vandenberghe, which the authors offer free online.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `numerical-computation` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your numerical-computation repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/numerical-computation/blob/main/work.qmd
+```
+
+###
+
+At a saddle point the loss curves up in some directions and down in others, as x₁² − x₂² does at the origin, whose Hessian has eigenvalues 2 and -2. Newton's method is drawn toward such points, while gradient descent moves toward one only when the gradient points there.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/numerical-computation/work.html
+```
+
+###
+
+This chapter finishes the book's mathematical tools: linear algebra, probability, and numerical computation. Chapter 5 puts them to work on the basic ideas of machine learning, such as capacity, overfitting, and estimation.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "numerical-computation")
+```

@@ -1,0 +1,1226 @@
+---
+title: "Introduction"
+subtitle: "Why representations matter, logistic regression in Cartesian and polar coordinates, and the first neural networks: the perceptron, the ADALINE, and the XOR function."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 1
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_iris
+from sklearn.linear_model import LogisticRegression
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 1: Introduction](https://www.deeplearningbook.org/contents/intro.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to show that the same classifier can fail or succeed depending on how its data are represented, and to train the first neural networks, the perceptron and the ADALINE, on Fisher's iris flowers and on the XOR function. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `introduction`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Introduction"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named introduction. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Introduction\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Early artificial intelligence did best on problems that are hard for people but easy to write down as formal rules, such as chess, where IBM's Deep Blue beat the world champion in 1997. The hard problems turned out to be the ones people solve without thinking, like recognizing a face or a spoken word.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `load_iris` from `sklearn.datasets`, and `LogisticRegression` from `sklearn.linear_model`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, load_iris from sklearn.datasets, and LogisticRegression from sklearn.linear_model. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_iris
+from sklearn.linear_model import LogisticRegression
+```
+
+###
+
+The book's answer to those intuitive problems is to let the computer learn from examples, building each concept out of simpler ones. Drawn as a graph, that hierarchy of concepts has many layers, and its depth gives *deep learning* its name.
+
+## Representations matter
+
+A *representation* is the form in which data reach a learning algorithm, and the same points can be easy or impossible to classify depending on it. This section simulates two rings of points, after the chapter's first figure, and fits one linear classifier to their Cartesian and then to their polar coordinates.
+
+### Exercise 1
+
+Start a new chunk that simulates two rings of 300 points each, with seed 1, as below. Save them as `rings`, with columns `x`, `y`, and `ring`. Show the first five rows and the number of points in each ring. Render.
+
+```default
+angle: uniform from 0 to 2π
+distance from the center: normal, mean 1 (inner ring) or 2 (outer ring), standard deviation 0.2
+x = distance × cos(angle), y = distance × sin(angle)
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: representations-matter-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that simulates two rings of 300 points each, with seed 1, as below. Save them as rings, with columns x, y, and ring. Show the first five rows and the number of points in each ring. Render. angle: uniform from 0 to 2π distance from the center: normal, mean 1 (inner ring) or 2 (outer ring), standard deviation 0.2 x = distance × cos(angle), y = distance × sin(angle) In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+print(rings.head())
+rings["ring"].value_counts()
+```
+
+###
+
+The book has no data of its own, so this tutorial makes up its points, and the class of each one depends only on its distance from the center. The first rows all belong to the inner ring, because the 300 inner points come first.
+
+### Exercise 2
+
+Change the code to show the mean and the standard deviation of `x` and of `y` in each ring. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: representations-matter-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the mean and the standard deviation of x and of y in each ring. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+rings.groupby("ring")[["x", "y"]].agg(["mean", "std"]).round(3)
+```
+
+###
+
+Both rings are centered on the origin, so all four means are close to 0, and only the spread differs, 0.706 against 1.412 for `x`. A straight line cuts the plane into two halves, and no half can hold the outer ring without also holding part of the inner one.
+
+### Exercise 3
+
+Change the code to fit a logistic regression that predicts `ring` from `x` and `y`. Show its accuracy on the 600 points and its two weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: representations-matter-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit a logistic regression that predicts ring from x and y. Show its accuracy on the 600 points and its two weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-3-answer
+#| echo: true
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+
+cartesian = LogisticRegression().fit(rings[["x", "y"]], rings["ring"])
+pd.DataFrame({
+    "accuracy": [cartesian.score(rings[["x", "y"]], rings["ring"])],
+    "weight_x": [round(cartesian.coef_[0, 0], 3)],
+    "weight_y": [round(cartesian.coef_[0, 1], 3)]
+})
+```
+
+###
+
+An accuracy of 0.535 is little better than tossing a coin, and both weights are close to 0. Each column the model is given is a *feature*, and logistic regression learns how much each feature matters but has no way to change what the features are.
+
+### Exercise 4
+
+Change the code to add each point's polar coordinates to `rings`: `r`, its distance from the center, and `theta`, its angle, between -π and π. Show the smallest, mean, and largest `r`, and the mean and standard deviation of `theta`, in each ring. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: representations-matter-4
+#| echo: false
+learnr2::question(
+  "Change the code to add each point's polar coordinates to rings: r, its distance from the center, and theta, its angle, between -π and π. Show the smallest, mean, and largest r, and the mean and standard deviation of theta, in each ring. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-4-answer
+#| echo: true
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+rings = rings.assign(r=np.hypot(rings["x"], rings["y"]), theta=np.arctan2(rings["y"], rings["x"]))
+rings.groupby("ring").agg(
+    r_min=("r", "min"), r_mean=("r", "mean"), r_max=("r", "max"),
+    theta_mean=("theta", "mean"), theta_sd=("theta", "std")
+).round(3)
+```
+
+###
+
+The inner ring's distances run from 0.290 to 1.750 and the outer ring's from 1.419 to 2.506, so `r` alone nearly sorts the points. The angle has about the same spread in both rings, since it was drawn the same way for every point.
+
+### Exercise 5
+
+Change the code to fit the same kind of logistic regression, predicting `ring` from `r` and `theta` in place of `x` and `y`. Show its accuracy and its two weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: representations-matter-5
+#| echo: false
+learnr2::question(
+  "Change the code to fit the same kind of logistic regression, predicting ring from r and theta in place of x and y. Show its accuracy and its two weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-5-answer
+#| echo: true
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+rings = rings.assign(r=np.hypot(rings["x"], rings["y"]), theta=np.arctan2(rings["y"], rings["x"]))
+
+polar = LogisticRegression().fit(rings[["r", "theta"]], rings["ring"])
+pd.DataFrame({
+    "accuracy": [round(polar.score(rings[["r", "theta"]], rings["ring"]), 3)],
+    "weight_r": [round(polar.coef_[0, 0], 3)],
+    "weight_theta": [round(polar.coef_[0, 1], 3)]
+})
+```
+
+###
+
+Given the same points in a new *representation*, the form in which data reach it, the same algorithm goes from 0.535 to 0.992 accuracy. The weight on `theta` is close to 0, so the model has learned to ignore the angle.
+
+### Exercise 6
+
+Change the code to fit the logistic regression on `r` alone, and find the distance from the center at which its predicted chance of the outer ring is one half. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: representations-matter-6
+#| echo: false
+learnr2::question(
+  "Change the code to fit the logistic regression on r alone, and find the distance from the center at which its predicted chance of the outer ring is one half. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-6-answer
+#| echo: true
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+rings = rings.assign(r=np.hypot(rings["x"], rings["y"]), theta=np.arctan2(rings["y"], rings["x"]))
+
+radial = LogisticRegression().fit(rings[["r"]], rings["ring"])
+print(round(radial.score(rings[["r"]], rings["ring"]), 3))
+round(-radial.intercept_[0] / radial.coef_[0, 0], 3)
+```
+
+###
+
+The chance is one half at a distance of 1.49, between the two rings, so the boundary is the vertical line r = 1.49 in polar coordinates and a circle of that radius in the plane. The chapter likens a good representation to Arabic numerals, which make arithmetic quick where Roman ones make it slow, though both write the same numbers.
+
+### Exercise 7
+
+In your own words, what is a representation of data?
+
+```{r}
+#| label: representations-matter-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is a representation of data?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A representation is the form in which data are given to a learning algorithm, such as the features that describe each example. The same data can be easy or nearly impossible to learn from, depending on the representation.
+
+###
+
+The chapter's medical example makes the same point: logistic regression can recommend a cesarean delivery from a doctor's report on the patient, but not from an MRI scan. Each pixel of the scan, taken alone, says almost nothing about the delivery.
+
+### Exercise 8
+
+Change the code to go back to the plane and fit a logistic regression on three features: `x`, `y`, and x² + y². Show its accuracy and its three weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: representations-matter-8
+#| echo: false
+learnr2::question(
+  "Change the code to go back to the plane and fit a logistic regression on three features: x, y, and x² + y². Show its accuracy and its three weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-8-answer
+#| echo: true
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+
+features = rings[["x", "y"]].assign(squared=rings["x"] ** 2 + rings["y"] ** 2)
+designed = LogisticRegression().fit(features, rings["ring"])
+pd.DataFrame({
+    "accuracy": [round(designed.score(features, rings["ring"]), 3)],
+    "weight_x": [round(designed.coef_[0, 0], 3)],
+    "weight_y": [round(designed.coef_[0, 1], 3)],
+    "weight_squared": [round(designed.coef_[0, 2], 3)]
+})
+```
+
+###
+
+One feature designed by hand, the squared distance from the center, brings the plane up to the same 0.992 accuracy, and it takes nearly all the weight. Hand design works when we know where the answer lies, but no one can write down "has a wheel" as a rule about the pixels of a photograph.
+
+### Exercise 9
+
+Change the code to make two scatter plots side by side, colored by ring: `y` against `x` on the left, and `theta` against `r` on the right. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: representations-matter-9
+#| echo: false
+learnr2::question(
+  "Change the code to make two scatter plots side by side, colored by ring: y against x on the left, and theta against r on the right. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-9-answer
+#| echo: true
+#| fig-alt: "Two scatter plots side by side, colored by ring: on the left the inner ring of points sits inside the outer ring in the x, y plane, and on the right the same points form two separate vertical bands when theta is plotted against r."
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+rings = rings.assign(r=np.hypot(rings["x"], rings["y"]), theta=np.arctan2(rings["y"], rings["x"]))
+
+fig, axes = plt.subplots(1, 2)
+for name, group in rings.groupby("ring"):
+    axes[0].scatter(group["x"], group["y"], s=8, label=name)
+    axes[1].scatter(group["r"], group["theta"], s=8, label=name)
+axes[0].legend()
+plt.show()
+```
+
+###
+
+On the left, any straight line leaves points of both rings on each side, while on the right a vertical line near r = 1.5 splits them. Machine learning that discovers a good representation by itself, rather than being handed one, is called *representation learning*.
+
+### Exercise 10
+
+Finish the plot. Shade each model's region for the outer ring, and put each panel's accuracy in its title. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: representations-matter-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Shade each model's region for the outer ring, and put each panel's accuracy in its title. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: representations-matter-10-answer
+#| echo: true
+#| fig-alt: "Two finished scatter plots of 600 simulated points in two rings, with the region each logistic regression assigns to the outer ring shaded: in Cartesian coordinates the boundary is a straight diagonal line and only 53.5 percent of points are classified correctly, while in polar coordinates a vertical line at r near 1.5 classifies 99.2 percent correctly."
+rng = np.random.default_rng(1)
+ring = np.repeat(["inner", "outer"], 300)
+angle = rng.uniform(0, 2 * np.pi, 600)
+distance = rng.normal(np.where(ring == "inner", 1, 2), 0.2)
+rings = pd.DataFrame({"x": distance * np.cos(angle), "y": distance * np.sin(angle), "ring": ring})
+rings = rings.assign(r=np.hypot(rings["x"], rings["y"]), theta=np.arctan2(rings["y"], rings["x"]))
+
+cartesian = LogisticRegression().fit(rings[["x", "y"]], rings["ring"])
+polar = LogisticRegression().fit(rings[["r", "theta"]], rings["ring"])
+xx, yy = np.meshgrid(np.linspace(-3, 3, 301), np.linspace(-3, 3, 301))
+rr, tt = np.meshgrid(np.linspace(0, 3, 301), np.linspace(-np.pi, np.pi, 301))
+outer_xy = cartesian.predict(pd.DataFrame({"x": xx.ravel(), "y": yy.ravel()})) == "outer"
+outer_rt = polar.predict(pd.DataFrame({"r": rr.ravel(), "theta": tt.ravel()})) == "outer"
+
+fig, axes = plt.subplots(1, 2, figsize=(7.2, 4.5))
+axes[0].contourf(xx, yy, outer_xy.reshape(xx.shape), levels=[0.5, 1.5], colors="#e3e3e3")
+axes[1].contourf(rr, tt, outer_rt.reshape(rr.shape), levels=[0.5, 1.5], colors="#e3e3e3")
+for name, group in rings.groupby("ring"):
+    axes[0].scatter(group["x"], group["y"], s=8, label=f"{name.title()} ring")
+    axes[1].scatter(group["r"], group["theta"], s=8)
+axes[0].set_title(f"Cartesian: {cartesian.score(rings[['x', 'y']], rings['ring']):.1%} correct", fontsize=10)
+axes[1].set_title(f"Polar: {polar.score(rings[['r', 'theta']], rings['ring']):.1%} correct", fontsize=10)
+axes[0].set_xlabel("x")
+axes[0].set_ylabel("y")
+axes[1].set_xlabel("Distance from the center, r")
+axes[1].set_ylabel("Angle, theta (radians)")
+for ax in axes:
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+axes[0].legend(frameon=False, loc="upper left", fontsize=8)
+fig.suptitle("The Same Points in Two Coordinate Systems", fontsize=13, fontweight="bold", y=0.98)
+fig.text(0.5, 0.905, "A linear classifier fails on x and y but succeeds on distance and angle", ha="center", fontsize=10, color="#444444")
+fig.text(0.01, 0.01, "Source: simulated rings, 600 points, seed 1. Shading marks the region assigned to the outer ring.", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.88])
+plt.show()
+```
+
+###
+
+Deep learning goes further than one change of coordinates, building its representation as a series of simpler ones, each computed from the one before. The chapter's picture of this runs from pixels to edges, then to corners and contours, then to parts of objects, and finally to the object's name.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: representations-matter-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the same 600 points in two coordinate systems, with the region each logistic regression assigns to the outer ring shaded. In x and y the straight boundary gets only 53.5% of points right, while in distance and angle a vertical boundary gets 99.2% right.
+
+###
+
+The distance and the angle are the two *factors of variation* behind each point, and only the distance matters for its ring. In a photograph of a car, many factors, such as its position, its color, and the angle of the sun, change every pixel at once, and a good representation pulls them apart.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Cartesian and polar representations
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: representations-matter-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add Cartesian and polar representations In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+introduction $ git log --oneline -3
+4c1d2e9 Add Cartesian and polar representations
+8a7f3b0 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The chapter nests these ideas inside one another: AI contains machine learning, machine learning contains representation learning, and deep learning sits inside that. Logistic regression, the model used here, is machine learning but not representation learning, since it takes its features as given.
+
+## The first wave of linear models
+
+The first neural networks were linear models, which multiply each input by a weight, add the results, and decide by the sign of the sum. This section trains two of them, the perceptron and the ADALINE, on Fisher's iris flowers, and then on the four inputs of the XOR function.
+
+### Exercise 1
+
+Start a new chunk that loads the iris data that come with **scikit-learn** as a DataFrame, `flowers`, with a `species` column of names and short column names such as `sepal_length`. Show the number of flowers and the mean of each measurement by species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the iris data that come with scikit-learn as a DataFrame, flowers, with a species column of names and short column names such as sepal_length. Show the number of flowers and the mean of each measurement by species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-1-answer
+#| echo: true
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+flowers.groupby("species").agg(
+    count=("species", "size"), sepal_length=("sepal_length", "mean"), sepal_width=("sepal_width", "mean"),
+    petal_length=("petal_length", "mean"), petal_width=("petal_width", "mean")
+).round(2)
+```
+
+###
+
+Each of the 150 rows is one flower, 50 from each of three species, measured in centimeters, and Ronald Fisher analyzed them in 1936. At 150 rows the iris data are the smallest dataset in the chapter's chart of benchmark sizes, which climbs past ten million examples by 2015.
+
+### Exercise 2
+
+Change the code to keep only setosa and versicolor. Save `X`, the standardized sepal length and petal length, and `y`, 1 for versicolor and -1 for setosa. Show the shape of `X` and the count of each value of `y`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-2
+#| echo: false
+learnr2::question(
+  "Change the code to keep only setosa and versicolor. Save X, the standardized sepal length and petal length, and y, 1 for versicolor and -1 for setosa. Show the shape of X and the count of each value of y. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-2-answer
+#| echo: true
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+pair = flowers[flowers["species"].isin(["setosa", "versicolor"])]
+X = pair[["sepal_length", "petal_length"]].to_numpy()
+X = (X - X.mean(axis=0)) / X.std(axis=0)
+y = np.where(pair["species"] == "versicolor", 1, -1)
+print(X.shape)
+pd.Series(y).value_counts()
+```
+
+###
+
+Labels of 1 and -1 let a model decide by the sign of its output. Standardizing puts both measurements on the same scale, so that a step of one unit means the same for each weight.
+
+### Exercise 3
+
+Change the code to classify each flower by the sign of w · x + b, with hand-set weights w = (0, 1) and b = 0, which call a flower versicolor when its petal length is above average. Show the share classified correctly. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-3
+#| echo: false
+learnr2::question(
+  "Change the code to classify each flower by the sign of w · x + b, with hand-set weights w = (0, 1) and b = 0, which call a flower versicolor when its petal length is above average. Show the share classified correctly. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-3-answer
+#| echo: true
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+pair = flowers[flowers["species"].isin(["setosa", "versicolor"])]
+X = pair[["sepal_length", "petal_length"]].to_numpy()
+X = (X - X.mean(axis=0)) / X.std(axis=0)
+y = np.where(pair["species"] == "versicolor", 1, -1)
+
+w, b = np.array([0, 1]), 0
+np.mean(np.sign(X @ w + b) == y)
+```
+
+###
+
+Every flower is classified correctly, because a setosa's petals are far shorter than a versicolor's. The McCulloch-Pitts neuron of 1943 worked this way, testing whether a weighted sum was positive or negative, but a person had to choose its weights.
+
+### Exercise 4
+
+Change the code to train a perceptron on `X` and `y` by the rule below, for 20 epochs, so that it learns its weights from the flowers. Show the training error after each epoch and the final weights. Render.
+
+```default
+start: w = (0, 0), b = 0
+each epoch: visit the 100 flowers in a new random order, from one generator with seed 1
+after each mistake, when y (w · x + b) ≤ 0: add y x to w and y to b
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-4
+#| echo: false
+learnr2::question(
+  "Change the code to train a perceptron on X and y by the rule below, for 20 epochs, so that it learns its weights from the flowers. Show the training error after each epoch and the final weights. Render. start: w = (0, 0), b = 0 each epoch: visit the 100 flowers in a new random order, from one generator with seed 1 after each mistake, when y (w · x + b) ≤ 0: add y x to w and y to b In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-4-answer
+#| echo: true
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+pair = flowers[flowers["species"].isin(["setosa", "versicolor"])]
+X = pair[["sepal_length", "petal_length"]].to_numpy()
+X = (X - X.mean(axis=0)) / X.std(axis=0)
+y = np.where(pair["species"] == "versicolor", 1, -1)
+
+def perceptron(X, y, epochs=20, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            if y[i] * (X[i] @ w + b) <= 0:
+                w, b = w + y[i] * X[i], b + y[i]
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+w, b, errors = perceptron(X, y)
+print(np.round(errors, 2))
+print(np.round(w, 3), b)
+```
+
+###
+
+The perceptron makes its mistakes in the first epoch and none after, with a training error of 0 from then on. Frank Rosenblatt's perceptron, from the late 1950s, was the first model to find such weights by itself, from examples of each category.
+
+### Exercise 5
+
+Change the code to add an ADALINE, trained by the rule below for 20 epochs, which learns from its real-valued output rather than its sign. Show its training error and its mean squared error after each epoch. Render.
+
+```default
+start: w = (0, 0), b = 0
+each epoch: visit the 100 flowers in a new random order, from one generator with seed 1
+after each flower: add 0.01 (y - w · x - b) x to w and 0.01 (y - w · x - b) to b
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-5
+#| echo: false
+learnr2::question(
+  "Change the code to add an ADALINE, trained by the rule below for 20 epochs, which learns from its real-valued output rather than its sign. Show its training error and its mean squared error after each epoch. Render. start: w = (0, 0), b = 0 each epoch: visit the 100 flowers in a new random order, from one generator with seed 1 after each flower: add 0.01 (y - w · x - b) x to w and 0.01 (y - w · x - b) to b In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-5-answer
+#| echo: true
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+pair = flowers[flowers["species"].isin(["setosa", "versicolor"])]
+X = pair[["sepal_length", "petal_length"]].to_numpy()
+X = (X - X.mean(axis=0)) / X.std(axis=0)
+y = np.where(pair["species"] == "versicolor", 1, -1)
+
+def adaline(X, y, epochs=20, rate=0.01, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors, mse = np.zeros(X.shape[1]), 0.0, [], []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            residual = y[i] - (X[i] @ w + b)
+            w, b = w + rate * residual * X[i], b + rate * residual
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+        mse.append(np.mean((y - X @ w - b) ** 2))
+    return w, b, errors, mse
+
+w, b, errors, mse = adaline(X, y)
+print(np.round(errors, 2))
+print(np.round(mse, 3))
+```
+
+###
+
+The ADALINE's error falls from 0.03 to 0 by the fourth epoch, while its squared error keeps shrinking, from 0.182 to 0.049. Its rule, which nudges the weights a little after each example to reduce the squared error, is a special case of *stochastic gradient descent*, and close variants of it still train nearly every deep network.
+
+### Exercise 6
+
+Change the code to train both models on versicolor against virginica instead, with `y` equal to 1 for virginica and the same two standardized measurements. Show both models' training errors by epoch. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-6
+#| echo: false
+learnr2::question(
+  "Change the code to train both models on versicolor against virginica instead, with y equal to 1 for virginica and the same two standardized measurements. Show both models' training errors by epoch. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-6-answer
+#| echo: true
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+pair = flowers[flowers["species"].isin(["versicolor", "virginica"])]
+X = pair[["sepal_length", "petal_length"]].to_numpy()
+X = (X - X.mean(axis=0)) / X.std(axis=0)
+y = np.where(pair["species"] == "virginica", 1, -1)
+
+def perceptron(X, y, epochs=20, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            if y[i] * (X[i] @ w + b) <= 0:
+                w, b = w + y[i] * X[i], b + y[i]
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+def adaline(X, y, epochs=20, rate=0.01, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            residual = y[i] - (X[i] @ w + b)
+            w, b = w + rate * residual * X[i], b + rate * residual
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+print(np.round(perceptron(X, y)[2], 2))
+print(np.round(adaline(X, y)[2], 2))
+```
+
+###
+
+These two species overlap, so no line separates them, and the perceptron's error jumps between 0.05 and 0.13 because it moves its line after every mistake. The ADALINE takes small steps on its squared error and settles at an error of 0.05 or 0.06.
+
+### Exercise 7
+
+Change the code to train both models, by the same rules, on the four inputs of the XOR function below. Show both models' training errors by epoch. Render.
+
+```default
+inputs (0, 0), (0, 1), (1, 0), (1, 1)
+labels -1, 1, 1, -1
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-7
+#| echo: false
+learnr2::question(
+  "Change the code to train both models, by the same rules, on the four inputs of the XOR function below. Show both models' training errors by epoch. Render. inputs (0, 0), (0, 1), (1, 0), (1, 1) labels -1, 1, 1, -1 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-7-answer
+#| echo: true
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+y = np.array([-1, 1, 1, -1])
+
+def perceptron(X, y, epochs=20, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            if y[i] * (X[i] @ w + b) <= 0:
+                w, b = w + y[i] * X[i], b + y[i]
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+def adaline(X, y, epochs=20, rate=0.01, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            residual = y[i] - (X[i] @ w + b)
+            w, b = w + rate * residual * X[i], b + rate * residual
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+print(np.round(perceptron(X, y)[2], 2))
+print(np.round(adaline(X, y)[2], 2))
+```
+
+###
+
+XOR is 1 when exactly one input is 1, and neither model ever gets all four points right. In 1969 Marvin Minsky and Seymour Papert made this limit of linear models famous, and the backlash brought on the first slump in neural network research.
+
+### Exercise 8
+
+Change the code to find the best linear fit to the XOR labels by least squares, with weights for both inputs and a constant. Show its weights and its prediction at each of the four inputs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-first-wave-of-linear-models-8
+#| echo: false
+learnr2::question(
+  "Change the code to find the best linear fit to the XOR labels by least squares, with weights for both inputs and a constant. Show its weights and its prediction at each of the four inputs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-8-answer
+#| echo: true
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+y = np.array([-1, 1, 1, -1])
+
+design = np.column_stack([X, np.ones(4)])
+coef = np.linalg.lstsq(design, y, rcond=None)[0]
+print(np.round(coef, 6) + 0.0)
+np.round(design @ coef, 6) + 0.0
+```
+
+###
+
+The best a linear model can do is predict 0 at every input, halfway between the two labels, which is the point the ADALINE was drifting toward. Chapter 6 opens by solving XOR with a network that adds one small hidden layer between the inputs and the output.
+
+### Exercise 9
+
+Change the code to plot the training error by epoch for four runs: the perceptron and the ADALINE, each on versicolor against virginica and on XOR. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-first-wave-of-linear-models-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training error by epoch for four runs: the perceptron and the ADALINE, each on versicolor against virginica and on XOR. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-9-answer
+#| echo: true
+#| fig-alt: "Line plot of training error against epoch from 1 to 20 for four runs, with the two XOR lines mostly at 0.5 or higher and the two iris lines staying below 0.2."
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+pair = flowers[flowers["species"].isin(["versicolor", "virginica"])]
+X_iris = pair[["sepal_length", "petal_length"]].to_numpy()
+X_iris = (X_iris - X_iris.mean(axis=0)) / X_iris.std(axis=0)
+y_iris = np.where(pair["species"] == "virginica", 1, -1)
+X_xor = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+y_xor = np.array([-1, 1, 1, -1])
+
+def perceptron(X, y, epochs=20, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            if y[i] * (X[i] @ w + b) <= 0:
+                w, b = w + y[i] * X[i], b + y[i]
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+def adaline(X, y, epochs=20, rate=0.01, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            residual = y[i] - (X[i] @ w + b)
+            w, b = w + rate * residual * X[i], b + rate * residual
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+epochs = np.arange(1, 21)
+fig, ax = plt.subplots()
+ax.plot(epochs, perceptron(X_iris, y_iris)[2], label="perceptron, iris")
+ax.plot(epochs, adaline(X_iris, y_iris)[2], label="ADALINE, iris")
+ax.plot(epochs, perceptron(X_xor, y_xor)[2], label="perceptron, XOR")
+ax.plot(epochs, adaline(X_xor, y_xor)[2], label="ADALINE, XOR")
+ax.legend()
+plt.show()
+```
+
+###
+
+The two iris lines stay low and the two XOR lines stay high, with the perceptron's lines the more jagged in each pair. An error of 0.5 on XOR is what a model gets by calling every input the same class.
+
+### Exercise 10
+
+Finish the plot. Show the error as a percentage, and put the legend outside the lines. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-first-wave-of-linear-models-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the error as a percentage, and put the legend outside the lines. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-first-wave-of-linear-models-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of training error by epoch, from 1 to 20, for a perceptron and an ADALINE on versicolor against virginica iris flowers and on the four XOR inputs, showing that on the iris flowers the perceptron's error jumps between 5 and 13 percent while the ADALINE's settles near 5 percent, and that on XOR neither model ever gets all four inputs right."
+from matplotlib.ticker import PercentFormatter
+
+iris = load_iris(as_frame=True)
+flowers = (
+    iris.frame
+    .rename(columns=lambda c: c.replace(" (cm)", "").replace(" ", "_"))
+    .assign(species=iris.target_names[iris.target])
+    .drop(columns="target")
+)
+pair = flowers[flowers["species"].isin(["versicolor", "virginica"])]
+X_iris = pair[["sepal_length", "petal_length"]].to_numpy()
+X_iris = (X_iris - X_iris.mean(axis=0)) / X_iris.std(axis=0)
+y_iris = np.where(pair["species"] == "virginica", 1, -1)
+X_xor = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+y_xor = np.array([-1, 1, 1, -1])
+
+def perceptron(X, y, epochs=20, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            if y[i] * (X[i] @ w + b) <= 0:
+                w, b = w + y[i] * X[i], b + y[i]
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+def adaline(X, y, epochs=20, rate=0.01, seed=1):
+    rng = np.random.default_rng(seed)
+    w, b, errors = np.zeros(X.shape[1]), 0.0, []
+    for _ in range(epochs):
+        for i in rng.permutation(len(y)):
+            residual = y[i] - (X[i] @ w + b)
+            w, b = w + rate * residual * X[i], b + rate * residual
+        errors.append(np.mean(np.sign(X @ w + b) != y))
+    return w, b, errors
+
+epochs = np.arange(1, 21)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(epochs, perceptron(X_iris, y_iris)[2], marker="o", color="#1f77b4", label="Perceptron, iris")
+ax.plot(epochs, adaline(X_iris, y_iris)[2], marker="s", color="#ff7f0e", label="ADALINE, iris")
+ax.plot(epochs, perceptron(X_xor, y_xor)[2], marker="o", linestyle="--", color="#1f77b4", label="Perceptron, XOR")
+ax.plot(epochs, adaline(X_xor, y_xor)[2], marker="s", linestyle="--", color="#ff7f0e", label="ADALINE, XOR")
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Training Error of Two Early Linear Models by Epoch", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("On overlapping iris species the perceptron jumps and the ADALINE settles,\nbut on XOR neither model ever gets all four inputs right", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Epoch (one pass through the data)")
+ax.set_ylabel("Training error")
+ax.set_xticks([1, 5, 10, 15, 20])
+ax.set_ylim(bottom=0)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="center left", bbox_to_anchor=(1, 0.5))
+fig.text(0.01, 0.01, "Source: scikit-learn iris data (versicolor and virginica, 100 flowers) and the four XOR inputs", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Neural network research revived in the 1980s and got past XOR by training networks with hidden layers through *back-propagation*. The third wave, which took the name deep learning, began in 2006, when Geoffrey Hinton showed how to train much deeper networks one layer at a time.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: the-first-wave-of-linear-models-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the training error by epoch for a perceptron and an ADALINE on two iris species and on XOR. On the iris flowers the perceptron's error jumps between about 5% and 13% while the ADALINE's settles near 5%, and on XOR neither model ever gets all four inputs right.
+
+###
+
+Both models are still linear models, which remain among the most widely used in machine learning, although today they are seldom trained by these original rules. The ADALINE's real-valued output was a step toward that, since it gave the training rule an error to shrink rather than a yes or no.
+
+## Summary
+
+This tutorial covered [Chapter 1: Introduction](https://www.deeplearningbook.org/contents/intro.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, and **scikit-learn** to show that the same classifier can fail or succeed depending on how its data are represented, and to train the first neural networks, the perceptron and the ADALINE, on Fisher's iris flowers and on the XOR function.
+
+For the code, see the [scikit-learn guide to linear models](https://scikit-learn.org/stable/modules/linear_model.html), which covers logistic regression and the perceptron among many others.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `introduction` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your introduction repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/introduction/blob/main/work.qmd
+```
+
+###
+
+Better results have followed bigger data and bigger models. In the ImageNet contest of 2012, the first winning convolutional network brought the top-5 error down to 15.3%, from 26.1% for the best earlier system, and by the time of the book later networks had reached 3.6%.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/introduction/work.html
+```
+
+###
+
+As a rough rule in 2016, a supervised deep network needs about 5,000 labeled examples of each category to do acceptably and about 10 million in all to match people. Chapters 2 to 5 teach the mathematics and machine learning that such networks rest on, starting with linear algebra.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "introduction")
+```

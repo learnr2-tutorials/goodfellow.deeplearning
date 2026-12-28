@@ -1,0 +1,1158 @@
+---
+title: "Machine Learning Basics"
+subtitle: "Capacity, overfitting, weight decay, and validation sets with polynomial regression, then the bias and variance of estimators, maximum likelihood, and stochastic gradient descent."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 5
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_diabetes
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 5: Machine Learning Basics](https://www.deeplearningbook.org/contents/ml.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to watch polynomial models underfit and overfit, to tame them with weight decay chosen on a validation set, to measure the bias and variance of simple estimators by simulation, and to fit a linear regression by stochastic gradient descent. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `machine-learning-basics`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Machine Learning Basics"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named machine-learning-basics. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Machine Learning Basics\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Tom Mitchell's definition, which the chapter adopts, says a program learns when its performance at some task, as measured in some way, gets better with experience. The task might be classification or regression, the measure accuracy or squared error, and the experience a dataset.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, and `load_diabetes` from `sklearn.datasets`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, and load_diabetes from sklearn.datasets. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_diabetes
+```
+
+###
+
+In *supervised learning* each example comes with a label or target that the algorithm learns to predict, while in *unsupervised learning* the algorithm sees only the features. Both sections below are supervised, with a numerical target, which makes them regression problems.
+
+## Capacity, overfitting and regularization
+
+A model's *capacity* is the variety of functions it can fit, and too little or too much of it ruins predictions on new data. This section fits polynomials of rising degree to points from a quadratic, after the chapter's own example, and then reins in the most flexible one with weight decay.
+
+### Exercise 1
+
+Start a new chunk that simulates 1,025 points as below, with seed 1, and saves them as `points`, with columns `x`, `y`, and `set`. Show the first five rows and the count in each set. Render.
+
+```default
+x: uniform from -1 to 1 (draw all 1,025 first)
+y: 1 + 2x - 3x², plus normal noise with standard deviation 0.2
+set: the first 20 points are "train", the next 5 "validation", and the last 1,000 "test"
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that simulates 1,025 points as below, with seed 1, and saves them as points, with columns x, y, and set. Show the first five rows and the count in each set. Render. x: uniform from -1 to 1 (draw all 1,025 first) y: 1 + 2x - 3x², plus normal noise with standard deviation 0.2 set: the first 20 points are \"train\", the next 5 \"validation\", and the last 1,000 \"test\" In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+print(points.head())
+points["set"].value_counts()
+```
+
+###
+
+The book has no data of its own, so these points are made up, from a quadratic we know. Training a model only on the 20 training points and scoring it on the 1,000 test points, which come from the same distribution, measures how well it does on data it has never seen.
+
+### Exercise 2
+
+Change the code to fit polynomials of degree 1, 2, and 9 to the training points by least squares. Show each one's training and test mean squared errors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit polynomials of degree 1, 2, and 9 to the training points by least squares. Show each one's training and test mean squared errors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train, test = points[points["set"] == "train"], points[points["set"] == "test"]
+
+def design(data, degree):
+    return np.vander(data["x"], degree + 1, increasing=True)
+
+def mse(w, data):
+    return np.mean((design(data, len(w) - 1) @ w - data["y"]) ** 2)
+
+fits = {d: np.linalg.lstsq(design(train, d), train["y"], rcond=None)[0] for d in [1, 2, 9]}
+pd.DataFrame({
+    "train_mse": [round(mse(w, train), 4) for w in fits.values()],
+    "test_mse": [round(mse(w, test), 4) for w in fits.values()]
+}, index=fits.keys())
+```
+
+###
+
+The straight line misses the curve on both sets, with errors near 0.85, and the quadratic does well on both, near 0.055. The degree-9 polynomial has the lowest training error, 0.0364, and by far the highest test error, 8.1285.
+
+### Exercise 3
+
+Change the code to show the fitted coefficients of the degree-2 and the degree-9 polynomials, from the constant term up. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-3
+#| echo: false
+learnr2::question(
+  "Change the code to show the fitted coefficients of the degree-2 and the degree-9 polynomials, from the constant term up. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-3-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train = points[points["set"] == "train"]
+
+def design(data, degree):
+    return np.vander(data["x"], degree + 1, increasing=True)
+
+for d in [2, 9]:
+    print(np.round(np.linalg.lstsq(design(train, d), train["y"], rcond=None)[0], 3))
+```
+
+###
+
+The quadratic's coefficients, 0.997, 2.087, and -3.225, sit close to the true 1, 2, and -3. The degree-9 polynomial uses coefficients in the hundreds that nearly cancel at the training points but swing wildly between and beyond them.
+
+### Exercise 4
+
+Change the code to fit every degree from 0 to 9 and show the training and test mean squared errors by degree. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-4
+#| echo: false
+learnr2::question(
+  "Change the code to fit every degree from 0 to 9 and show the training and test mean squared errors by degree. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-4-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train, test = points[points["set"] == "train"], points[points["set"] == "test"]
+
+def design(data, degree):
+    return np.vander(data["x"], degree + 1, increasing=True)
+
+def mse(w, data):
+    return np.mean((design(data, len(w) - 1) @ w - data["y"]) ** 2)
+
+fits = [np.linalg.lstsq(design(train, d), train["y"], rcond=None)[0] for d in range(10)]
+pd.DataFrame({
+    "train_mse": [mse(w, train) for w in fits],
+    "test_mse": [mse(w, test) for w in fits]
+}).round(4)
+```
+
+###
+
+Training error falls with every added degree, while test error is lowest at degrees 2 to 5, near 0.057, and much higher from degree 6 on. Too little capacity is *underfitting*, where even the training error stays high, and too much is *overfitting*, where test error far exceeds training error.
+
+### Exercise 5
+
+In your own words, what is overfitting?
+
+```{r}
+#| label: capacity-overfitting-and-regularization-5
+#| echo: false
+learnr2::question(
+  "In your own words, what is overfitting?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Overfitting happens when a model fits its training data much better than it fits new data, so its test error is much larger than its training error. It comes from too much capacity, which lets the model memorize quirks of its training data that fail to carry over.
+
+###
+
+The chapter traces the preference for simple explanations back to Ptolemy and William of Occam, and calls its modern form statistical learning theory. Its main results limit how far test error can exceed training error, by an amount that grows with capacity and shrinks as the training set grows.
+
+### Exercise 6
+
+Change the code to find the test mean squared error of the true function, 1 + 2x - 3x², which knows exactly how the data were made. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-6
+#| echo: false
+learnr2::question(
+  "Change the code to find the test mean squared error of the true function, 1 + 2x - 3x², which knows exactly how the data were made. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-6-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+test = points[points["set"] == "test"]
+round(np.mean((1 + 2 * test["x"] - 3 * test["x"] ** 2 - test["y"]) ** 2), 4)
+```
+
+###
+
+Even the true function has a test error of 0.042, close to the noise variance of 0.2² = 0.04, because the noise cannot be predicted from x. This floor is the *Bayes error*, and the quadratic's test error of about 0.057 sits only a little above it.
+
+### Exercise 7
+
+Change the code to predict each test point's y with the y of the nearest training point in x, which is *nearest neighbor regression*. Show its training and test mean squared errors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-7
+#| echo: false
+learnr2::question(
+  "Change the code to predict each test point's y with the y of the nearest training point in x, which is nearest neighbor regression. Show its training and test mean squared errors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-7-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train, test = points[points["set"] == "train"], points[points["set"] == "test"]
+
+def nearest(data):
+    distance = np.abs(data["x"].to_numpy()[:, None] - train["x"].to_numpy()[None, :])
+    return train["y"].to_numpy()[distance.argmin(axis=1)]
+
+pd.Series({
+    "train_mse": np.mean((nearest(train) - train["y"]) ** 2),
+    "test_mse": round(np.mean((nearest(test) - test["y"]) ** 2), 4)
+})
+```
+
+###
+
+Nearest neighbor regression copies the training set, so its training error is exactly 0, and its test error, 0.1532, is nearly three times the quadratic's. It is *nonparametric*, since it has no fixed set of weights and its complexity grows with the training set.
+
+### Exercise 8
+
+Change the code to fit the degree-9 polynomial with *weight decay*, minimizing the training mean squared error plus λ wᵀw, for λ equal to 0, 0.0001, 0.01, and 1. Show the training and test errors and wᵀw for each λ. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-8
+#| echo: false
+learnr2::question(
+  "Change the code to fit the degree-9 polynomial with weight decay, minimizing the training mean squared error plus λ wᵀw, for λ equal to 0, 0.0001, 0.01, and 1. Show the training and test errors and wᵀw for each λ. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-8-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train, test = points[points["set"] == "train"], points[points["set"] == "test"]
+
+def design(data, degree):
+    return np.vander(data["x"], degree + 1, increasing=True)
+
+def mse(w, data):
+    return np.mean((design(data, len(w) - 1) @ w - data["y"]) ** 2)
+
+def decay(lam):
+    X = design(train, 9)
+    return np.linalg.solve(X.T @ X + len(train) * lam * np.eye(10), X.T @ train["y"])
+
+fits = {lam: decay(lam) for lam in [0, 0.0001, 0.01, 1]}
+pd.DataFrame({
+    "train_mse": [mse(w, train) for w in fits.values()],
+    "test_mse": [mse(w, test) for w in fits.values()],
+    "wTw": [w @ w for w in fits.values()]
+}, index=fits.keys()).round(4)
+```
+
+###
+
+A small penalty shrinks wᵀw from about 168,879 to 38.8 and cuts the test error from 8.1285 to 0.0899, while a large one, λ = 1, flattens the curve until it underfits. *Regularization* means any change to a learning algorithm aimed at lowering its error on new data rather than on the training set, and weight decay is the simplest example.
+
+### Exercise 9
+
+Change the code to choose λ on the validation points. Fit the degree-9 polynomial with weight decay for 29 values of λ, evenly spaced on a log scale from 0.000001 to 10, and show the λ with the lowest validation error and its three errors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-9
+#| echo: false
+learnr2::question(
+  "Change the code to choose λ on the validation points. Fit the degree-9 polynomial with weight decay for 29 values of λ, evenly spaced on a log scale from 0.000001 to 10, and show the λ with the lowest validation error and its three errors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-9-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train, valid, test = (points[points["set"] == s] for s in ["train", "validation", "test"])
+
+def design(data, degree):
+    return np.vander(data["x"], degree + 1, increasing=True)
+
+def mse(w, data):
+    return np.mean((design(data, len(w) - 1) @ w - data["y"]) ** 2)
+
+def decay(lam):
+    X = design(train, 9)
+    return np.linalg.solve(X.T @ X + len(train) * lam * np.eye(10), X.T @ train["y"])
+
+errors = pd.DataFrame([
+    {"lam": lam, "train": mse(decay(lam), train), "validation": mse(decay(lam), valid), "test": mse(decay(lam), test)}
+    for lam in np.logspace(-6, 1, 29)
+])
+errors.loc[errors["validation"].idxmin()].round(6)
+```
+
+###
+
+The validation points pick λ = 0.001778, where the test error is 0.0598, close to the quadratic's. The weight decay strength is a *hyperparameter*, a setting fixed before training rather than learned, and choosing it on the training set would always pick the most capacity.
+
+### Exercise 10
+
+Change the code to plot the training, validation, and test errors against λ, with log scales on both axes. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training, validation, and test errors against λ, with log scales on both axes. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-10-answer
+#| echo: true
+#| fig-alt: "Line plot of training, validation, and test mean squared error against the weight decay strength lambda from 0.000001 to 10, both axes on log scales, with the training error rising steadily and the validation and test errors falling to a low point and then rising."
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train, valid, test = (points[points["set"] == s] for s in ["train", "validation", "test"])
+
+def design(data, degree):
+    return np.vander(data["x"], degree + 1, increasing=True)
+
+def mse(w, data):
+    return np.mean((design(data, len(w) - 1) @ w - data["y"]) ** 2)
+
+def decay(lam):
+    X = design(train, 9)
+    return np.linalg.solve(X.T @ X + len(train) * lam * np.eye(10), X.T @ train["y"])
+
+errors = pd.DataFrame([
+    {"lam": lam, "train": mse(decay(lam), train), "validation": mse(decay(lam), valid), "test": mse(decay(lam), test)}
+    for lam in np.logspace(-6, 1, 29)
+])
+
+fig, ax = plt.subplots()
+for column in ["train", "validation", "test"]:
+    ax.plot(errors["lam"], errors[column], label=column)
+ax.set_xscale("log")
+ax.set_yscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+Moving right along the axis lowers the model's capacity, so the plot is the chapter's U-shaped picture of capacity drawn in mirror image. The validation curve is bumpier than the test curve because it rests on only 5 points against 1,000.
+
+### Exercise 11
+
+Finish the plot. Mark the λ chosen on the validation points, and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the λ chosen on the validation points, and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: capacity-overfitting-and-regularization-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot on log scales of training, validation, and test mean squared error of a degree-9 polynomial against weight decay strength from 0.000001 to 10, with a marked line at the lambda of 0.0018 chosen on the validation points, where the test error is near its lowest, between overfitting at small lambda and underfitting at large lambda."
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 1_025)
+points = pd.DataFrame({
+    "x": x,
+    "y": 1 + 2 * x - 3 * x ** 2 + rng.normal(0, 0.2, 1_025),
+    "set": np.repeat(["train", "validation", "test"], [20, 5, 1_000])
+})
+train, valid, test = (points[points["set"] == s] for s in ["train", "validation", "test"])
+
+def design(data, degree):
+    return np.vander(data["x"], degree + 1, increasing=True)
+
+def mse(w, data):
+    return np.mean((design(data, len(w) - 1) @ w - data["y"]) ** 2)
+
+def decay(lam):
+    X = design(train, 9)
+    return np.linalg.solve(X.T @ X + len(train) * lam * np.eye(10), X.T @ train["y"])
+
+errors = pd.DataFrame([
+    {"lam": lam, "train": mse(decay(lam), train), "validation": mse(decay(lam), valid), "test": mse(decay(lam), test)}
+    for lam in np.logspace(-6, 1, 29)
+])
+chosen = errors.loc[errors["validation"].idxmin(), "lam"]
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for column in ["train", "validation", "test"]:
+    ax.plot(errors["lam"], errors[column], linewidth=2, label=f"{column.title()} points")
+ax.axvline(chosen, color="#555555", linestyle=":", label=f"Chosen λ = {chosen:.4f}")
+ax.set_xscale("log")
+ax.set_yscale("log")
+fig.suptitle("Error of a Degree-9 Polynomial by Weight Decay Strength", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Five validation points pick a penalty near the lowest test error", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Weight decay strength, λ (log scale)")
+ax.set_ylabel("Mean squared error (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: simulated points from y = 1 + 2x - 3x² plus noise, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The chapter's usual split puts about 80% of the training data into training and 20% into validation, as the 20 and 5 points here do. After λ is chosen, the test points give an honest estimate of the error, since they played no part in any choice.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the training, validation, and test errors of a degree-9 polynomial as the weight decay strength grows. Training error rises steadily, while validation and test errors fall and then rise, and the λ chosen on the validation points lands near the lowest test error.
+
+###
+
+Weight decay does not remove any function from the model's reach, it only states a preference for small weights, which a better fit to the data can overcome. The *no free lunch theorem* says that no such preference helps on every possible problem, so a regularizer works only when it suits the task.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add capacity, weight decay, and validation
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: capacity-overfitting-and-regularization-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add capacity, weight decay, and validation In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+machine-learning-basics $ git log --oneline -3
+7d3e1a2 Add capacity, weight decay, and validation
+c4b9f05 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+With a small dataset, a single split leaves a small test set and an uncertain estimate. *k-fold cross-validation* splits the data into k parts and lets each part take a turn as the test set, so every example is used for testing once.
+
+## Estimators, bias and variance
+
+An *estimator* is a rule that turns data into a guess at some true quantity, and its errors come from *bias*, a systematic miss, and *variance*, the spread from one dataset to the next. This section measures both by simulating thousands of datasets, connects estimation to maximum likelihood, and fits a regression by stochastic gradient descent.
+
+### Exercise 1
+
+Start a new chunk that simulates 10,000 datasets of 10 coin flips each, with seed 1, where heads has probability 0.3. Estimate the probability in each dataset by the share of heads, and show the mean and the variance of the 10,000 estimates. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimators-bias-and-variance-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that simulates 10,000 datasets of 10 coin flips each, with seed 1, where heads has probability 0.3. Estimate the probability in each dataset by the share of heads, and show the mean and the variance of the 10,000 estimates. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+estimates = rng.binomial(1, 0.3, size=(10_000, 10)).mean(axis=1)
+pd.Series({"mean": estimates.mean(), "variance": round(estimates.var(), 5), "theory": 0.3 * 0.7 / 10})
+```
+
+###
+
+The estimates average 0.301, so the share of heads is *unbiased*, with an expected value equal to the true 0.3. Their variance, 0.02138, is close to the theoretical 0.3 × 0.7 / 10 = 0.021, which shrinks as the number of flips grows.
+
+### Exercise 2
+
+Change the code to draw 10,000 datasets of 10 values each from a normal with mean 0 and variance 4, with seed 1. Show the mean, bias, variance, and mean squared error of the sample variance divided by m and by m - 1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimators-bias-and-variance-2
+#| echo: false
+learnr2::question(
+  "Change the code to draw 10,000 datasets of 10 values each from a normal with mean 0 and variance 4, with seed 1. Show the mean, bias, variance, and mean squared error of the sample variance divided by m and by m - 1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+samples = rng.normal(0, 2, size=(10_000, 10))
+estimates = {"divide by m": samples.var(axis=1), "divide by m - 1": samples.var(axis=1, ddof=1)}
+pd.DataFrame({
+    "mean": [e.mean() for e in estimates.values()],
+    "bias": [e.mean() - 4 for e in estimates.values()],
+    "variance": [e.var() for e in estimates.values()],
+    "mse": [np.mean((e - 4) ** 2) for e in estimates.values()]
+}, index=estimates.keys()).round(3)
+```
+
+###
+
+Dividing by m gives a *biased* estimator, which averages 3.587, about 4 × 9 / 10 = 3.6, while dividing by m - 1 averages 3.985. Yet the biased estimator has the lower mean squared error, 3.058 against 3.565, because its variance is smaller by more than its squared bias.
+
+### Exercise 3
+
+Change the code to flip one coin 50 times, with heads probability 0.3 and seed 1. Find the θ from 0.01 to 0.99, in steps of 0.01, with the lowest average negative log-likelihood, and compare it with the share of heads. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimators-bias-and-variance-3
+#| echo: false
+learnr2::question(
+  "Change the code to flip one coin 50 times, with heads probability 0.3 and seed 1. Find the θ from 0.01 to 0.99, in steps of 0.01, with the lowest average negative log-likelihood, and compare it with the share of heads. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-3-answer
+#| echo: true
+rng = np.random.default_rng(1)
+flips = rng.binomial(1, 0.3, 50)
+theta = np.linspace(0.01, 0.99, 99)
+nll = -np.mean(flips[:, None] * np.log(theta) + (1 - flips[:, None]) * np.log(1 - theta), axis=0)
+pd.Series({"best_theta": round(theta[nll.argmin()], 2), "share_of_heads": flips.mean(), "lowest_nll": round(nll.min(), 4)})
+```
+
+###
+
+The θ that makes the observed flips most probable, 0.32, is exactly the share of heads, so the estimator from the first exercise is the *maximum likelihood* estimator. Minimizing the average negative log-likelihood is the same as minimizing the *cross-entropy* between the data's distribution and the model's.
+
+### Exercise 4
+
+Change the code to draw 10 values from the same normal, with seed 1. Find the variance from 0.5 to 10, in steps of 0.01, that maximizes the normal log-likelihood, with the mean set to the sample mean. Compare it with both estimators. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimators-bias-and-variance-4
+#| echo: false
+learnr2::question(
+  "Change the code to draw 10 values from the same normal, with seed 1. Find the variance from 0.5 to 10, in steps of 0.01, that maximizes the normal log-likelihood, with the mean set to the sample mean. Compare it with both estimators. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-4-answer
+#| echo: true
+rng = np.random.default_rng(1)
+sample = rng.normal(0, 2, 10)
+variance = np.arange(0.5, 10.005, 0.01)
+squares = np.sum((sample - sample.mean()) ** 2)
+loglik = -0.5 * len(sample) * np.log(2 * np.pi * variance) - squares / (2 * variance)
+pd.Series({
+    "maximum_likelihood": round(variance[loglik.argmax()], 2),
+    "divide_by_m": round(sample.var(), 4),
+    "divide_by_m_minus_1": round(sample.var(ddof=1), 4)
+})
+```
+
+###
+
+Maximum likelihood picks 1.58, the grid point nearest the divide-by-m estimate of 1.5842, so maximum likelihood estimates a variance with the biased formula. The chapter's case for maximum likelihood is about large samples, where under mild conditions it converges to the true value and, among estimators that do, has the smallest mean squared error.
+
+### Exercise 5
+
+Change the code to load the diabetes data that come with **scikit-learn** as a DataFrame. Show its shape, its column names, and the mean, smallest, and largest values of `target`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimators-bias-and-variance-5
+#| echo: false
+learnr2::question(
+  "Change the code to load the diabetes data that come with scikit-learn as a DataFrame. Show its shape, its column names, and the mean, smallest, and largest values of target. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-5-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True).frame
+print(diabetes.shape)
+print(diabetes.columns.tolist())
+diabetes["target"].agg(["mean", "min", "max"])
+```
+
+###
+
+The [scikit-learn documentation](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) describes 442 diabetes patients with ten baseline measurements, including age, sex, body mass index, blood pressure, and six blood serum readings, and a target that measures disease progression a year later. The ten features come already centered and scaled, and the target runs from 25 to 346.
+
+### Exercise 6
+
+Change the code to standardize the ten features and fit a linear regression with an intercept to `target` by least squares. Show its mean squared error over all 442 patients and the four largest weights in size, leaving out the intercept. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimators-bias-and-variance-6
+#| echo: false
+learnr2::question(
+  "Change the code to standardize the ten features and fit a linear regression with an intercept to target by least squares. Show its mean squared error over all 442 patients and the four largest weights in size, leaving out the intercept. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-6-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True).frame
+X = diabetes.drop(columns="target")
+X = ((X - X.mean()) / X.std(ddof=0)).assign(intercept=1.0)
+y = diabetes["target"]
+w = pd.Series(np.linalg.lstsq(X, y, rcond=None)[0], index=X.columns)
+print(round(np.mean((X @ w - y) ** 2), 2))
+w.drop("intercept").sort_values(key=abs, ascending=False).head(4).round(2)
+```
+
+###
+
+The least-squares fit has a mean squared error of 2859.7, and its largest weight, -37.68 on `s1`, has the opposite sign to the 22.68 on `s2`, because those two serum readings move closely together. Minimizing the squared error is the same as maximizing the likelihood of a model that adds normal noise to a linear function, which is the chapter's justification for it.
+
+### Exercise 7
+
+Change the code to fit the same regression by stochastic gradient descent, starting from all-zero weights, with the settings below. Show the full-data mean squared error after epochs 1, 5, 10, and 20. Render.
+
+```default
+minibatches of 32 patients, in a new random order each epoch (seed 1)
+each step: subtract 0.03 × the minibatch's average gradient of ½ (x · w - y)²
+20 epochs
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimators-bias-and-variance-7
+#| echo: false
+learnr2::question(
+  "Change the code to fit the same regression by stochastic gradient descent, starting from all-zero weights, with the settings below. Show the full-data mean squared error after epochs 1, 5, 10, and 20. Render. minibatches of 32 patients, in a new random order each epoch (seed 1) each step: subtract 0.03 × the minibatch's average gradient of ½ (x · w - y)² 20 epochs In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-7-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True).frame
+X = diabetes.drop(columns="target")
+X = ((X - X.mean()) / X.std(ddof=0)).assign(intercept=1.0).to_numpy()
+y = diabetes["target"].to_numpy()
+
+rng = np.random.default_rng(1)
+w = np.zeros(X.shape[1])
+history = []
+for epoch in range(20):
+    order = rng.permutation(len(y))
+    for start in range(0, len(y), 32):
+        batch = order[start:start + 32]
+        w = w - 0.03 * X[batch].T @ (X[batch] @ w - y[batch]) / len(batch)
+    history.append(np.mean((X @ w - y) ** 2))
+pd.Series(history, index=range(1, 21)).loc[[1, 5, 10, 20]].round(1)
+```
+
+###
+
+*Stochastic gradient descent* estimates the gradient from a small minibatch, so each step costs the same however large the dataset is, and its error falls from 13352.5 after one epoch to 2880.1 after 20. It stays a little above the least-squares 2859.7, because a constant learning rate keeps it jittering near the minimum and the correlated serum readings make the valley long and flat.
+
+### Exercise 8
+
+Change the code to repeat the variance simulation for each sample size from 2 to 50, with 10,000 datasets each and one generator seeded 1. Plot both estimators' mean squared errors and the divide-by-m estimator's squared bias and variance, with a log vertical axis. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimators-bias-and-variance-8
+#| echo: false
+learnr2::question(
+  "Change the code to repeat the variance simulation for each sample size from 2 to 50, with 10,000 datasets each and one generator seeded 1. Plot both estimators' mean squared errors and the divide-by-m estimator's squared bias and variance, with a log vertical axis. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-8-answer
+#| echo: true
+#| fig-alt: "Line plot with a log vertical axis of four quantities against sample size from 2 to 50: the squared bias and the variance of the variance estimator that divides by m, and the mean squared errors of the estimators that divide by m and by m minus 1, all falling as the sample grows."
+rng = np.random.default_rng(1)
+rows = []
+for m in range(2, 51):
+    samples = rng.normal(0, 2, size=(10_000, m))
+    biased, unbiased = samples.var(axis=1), samples.var(axis=1, ddof=1)
+    rows.append({
+        "m": m,
+        "bias_squared": (biased.mean() - 4) ** 2,
+        "variance": biased.var(),
+        "mse_biased": np.mean((biased - 4) ** 2),
+        "mse_unbiased": np.mean((unbiased - 4) ** 2)
+    })
+by_size = pd.DataFrame(rows)
+
+fig, ax = plt.subplots()
+for column in ["bias_squared", "variance", "mse_biased", "mse_unbiased"]:
+    ax.plot(by_size["m"], by_size[column], label=column)
+ax.set_yscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+The squared bias of the divide-by-m estimator falls fastest, since the bias itself is -4 / m, while the variance falls more slowly and makes up nearly all of its error. All the lines head toward 0, so both estimators are *consistent*, converging to the true variance as the sample grows.
+
+### Exercise 9
+
+Finish the plot. Give the lines readable labels and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimators-bias-and-variance-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Give the lines readable labels and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimators-bias-and-variance-9-answer
+#| echo: true
+#| fig-alt: "Finished line plot with a log vertical axis of the squared bias, variance, and mean squared error of two estimators of a normal variance of 4 against sample size from 2 to 50, showing that the estimator dividing by m has a lower mean squared error than the unbiased one at every size, with its squared bias far below its variance."
+rng = np.random.default_rng(1)
+rows = []
+for m in range(2, 51):
+    samples = rng.normal(0, 2, size=(10_000, m))
+    biased, unbiased = samples.var(axis=1), samples.var(axis=1, ddof=1)
+    rows.append({
+        "m": m,
+        "bias_squared": (biased.mean() - 4) ** 2,
+        "variance": biased.var(),
+        "mse_biased": np.mean((biased - 4) ** 2),
+        "mse_unbiased": np.mean((unbiased - 4) ** 2)
+    })
+by_size = pd.DataFrame(rows)
+
+labels = {
+    "bias_squared": "Squared bias, divide by m",
+    "variance": "Variance, divide by m",
+    "mse_biased": "Mean squared error, divide by m",
+    "mse_unbiased": "Mean squared error, divide by m - 1"
+}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for column, label in labels.items():
+    ax.plot(by_size["m"], by_size[column], linewidth=2, label=label, linestyle="--" if column == "mse_unbiased" else "-")
+ax.set_yscale("log")
+fig.suptitle("Bias and Variance of Two Variance Estimators by Sample Size", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("The biased estimator has the lower mean squared error at every sample size", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Sample size, m")
+ax.set_ylabel("Squared error (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, fontsize=8.5)
+fig.text(0.01, 0.01, "Source: simulated normal samples with variance 4, 10,000 datasets per size, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+An unbiased estimator is not always the best one, and trading a little bias for less variance can lower the total error, which is what weight decay does for a regression. The chapter links this trade to capacity: more capacity tends to mean less bias and more variance, and the best model sits where their sum is smallest.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: estimators-bias-and-variance-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the squared bias, the variance, and the mean squared error of two estimators of a normal variance as the sample size grows from 2 to 50. Every line falls, and the estimator that divides by m has a lower mean squared error than the one that divides by m - 1 at every sample size.
+
+###
+
+Bayesian statistics treats the true parameter itself as uncertain and gives it a prior distribution, which the data turn into a posterior. Choosing the single most probable value under a normal prior on the weights gives exactly the weight decay penalty of the first section.
+
+## Summary
+
+This tutorial covered [Chapter 5: Machine Learning Basics](https://www.deeplearningbook.org/contents/ml.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, and **scikit-learn** to watch polynomial models underfit and overfit, to tame them with weight decay chosen on a validation set, to measure the bias and variance of simple estimators by simulation, and to fit a linear regression by stochastic gradient descent.
+
+For a fuller course in these basics, the chapter recommends textbooks such as [*The Elements of Statistical Learning*](https://hastie.su.domains/ElemStatLearn/) by Trevor Hastie, Robert Tibshirani, and Jerome Friedman, which the authors offer free online.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `machine-learning-basics` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your machine-learning-basics repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/machine-learning-basics/blob/main/work.qmd
+```
+
+###
+
+Most learning algorithms combine four parts, data, a model, a cost to minimize, and an optimization method, and each part can be swapped for another. Linear regression pairs squared error with a linear model and solves it exactly, while a network keeps the cost and swaps in a nonlinear model trained by stochastic gradient descent.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/machine-learning-basics/work.html
+```
+
+###
+
+The chapter ends with the *curse of dimensionality*: telling apart 10 values on each of d inputs needs 10^d regions, far more than any dataset can fill. Methods that assume only that the answer changes little between nearby points fail there, which motivates the deep models of Part II.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "machine-learning-basics")
+```
