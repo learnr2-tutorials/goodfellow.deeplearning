@@ -1,0 +1,36 @@
+goodfellow.deeplearning itself is released under the MIT license; see the
+LICENSE file. Copyright (c) 2026 goodfellow.deeplearning authors.
+
+----------------------------------------------------------------------------
+Deep Learning
+  Ian Goodfellow, Yoshua Bengio, and Aaron Courville
+  MIT Press, 2016
+  https://www.deeplearningbook.org
+
+  License: none stated. The book's website offers the text free to read in
+  a browser but gives no license, and its FAQ describes the HTML format as
+  intended to discourage copying. Checked 2026-12-27.
+
+  Covered material: none. The tutorials restate the book's ideas in their
+  own words, with their own examples, code, and figures. They copy no
+  sentences, code, equations as typeset, or figures from the book. Each
+  tutorial links to its chapter on the book's website.
+
+  Tutorials so far:
+    inst/tutorials/linear-algebra/            Chapter 2, Linear Algebra
+    inst/tutorials/probability-information/   Chapter 3, Probability and
+                                              Information Theory
+
+----------------------------------------------------------------------------
+Data
+
+  No data files are shipped in this package so far.
+
+  inst/tutorials/linear-algebra/ loads the optical handwritten digits data
+  (1,797 8x8 images) at run time with scikit-learn's load_digits(), which
+  bundles it with scikit-learn (BSD 3-Clause license). The data come from the
+  UCI Machine Learning Repository, "Optical Recognition of Handwritten
+  Digits" (Alpaydin and Kaynak, 1998).
+
+  inst/tutorials/probability-information/ uses only numbers the tutorial
+  generates itself.
