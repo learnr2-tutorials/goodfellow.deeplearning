@@ -1,0 +1,1381 @@
+---
+title: "Convolutional Networks"
+subtitle: "Convolution, cross-correlation, edge detection, max pooling, and a small convolutional network that recognizes shifted handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 9
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.signal import correlate2d, convolve2d
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+import torch
+from torch import nn
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 9: Convolutional Networks](https://www.deeplearningbook.org/contents/convnets.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, **[scikit-learn](https://scikit-learn.org/stable/)**, and **[PyTorch](https://docs.pytorch.org/docs/stable/)** to compute convolutions by hand, detect edges in handwritten digits, measure what max pooling does to a shifted image, and train a small convolutional network against an ordinary feedforward network. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `convolutional-networks`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Convolutional Networks"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named convolutional-networks. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Convolutional Networks\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A convolutional network is a neural network that uses convolution in place of a full matrix product in at least one of its layers. It suits data laid out on a grid, such as a time series, a one-dimensional row of readings, or an image, a two-dimensional array of pixels.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `correlate2d` and `convolve2d` from `scipy.signal`, `load_digits` from `sklearn.datasets`, `train_test_split` from `sklearn.model_selection`, `torch`, and `nn` from `torch`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, correlate2d and convolve2d from scipy.signal, load_digits from sklearn.datasets, train_test_split from sklearn.model_selection, torch, and nn from torch. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.signal import correlate2d, convolve2d
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+import torch
+from torch import nn
+```
+
+###
+
+**SciPy**'s signal module convolves arrays of any size, which is enough to see every idea in the chapter on small images. **PyTorch** supplies the same operation as a network layer whose kernels are learned, and **TensorFlow** and **JAX** offer equivalents.
+
+## Convolution and pooling
+
+Convolution slides one small set of weights across every position of an input, and pooling summarizes each neighborhood of the result. This section computes convolutions by hand, detects edges in a handwritten digit, and measures how pooling responds when the digit moves by one pixel.
+
+### Exercise 1
+
+Add a chunk with made-up positions of a spaceship, read once per second: 10, 12, 13, 15, 18, and 20. Smooth them with the weights 0.5, 0.3, and 0.2 for readings that are 0, 1, and 2 seconds old, by convolution and by cross-correlation. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-1
+#| echo: false
+learnr2::question(
+  "Add a chunk with made-up positions of a spaceship, read once per second: 10, 12, 13, 15, 18, and 20. Smooth them with the weights 0.5, 0.3, and 0.2 for readings that are 0, 1, and 2 seconds old, by convolution and by cross-correlation. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-1-answer
+#| echo: true
+x = np.array([10, 12, 13, 15, 18, 20])
+w = np.array([0.5, 0.3, 0.2])
+print(np.convolve(x, w, mode="valid"))
+print(np.correlate(x, w, mode="valid"))
+```
+
+###
+
+The chapter's first example is a noisy sensor whose readings are averaged with more weight on recent ones, and *convolution* does exactly that: the first smoothed value is 0.5 × 13 + 0.3 × 12 + 0.2 × 10 = 12.1. *Cross-correlation* uses the same weights without flipping them, so it puts the most weight on the oldest reading and gives 11.2 instead.
+
+### Exercise 2
+
+Change the code to load the handwritten digits that come with **scikit-learn** as 8 by 8 images. Show the shape of the whole set, then the first image, `image`, and its label. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-2
+#| echo: false
+learnr2::question(
+  "Change the code to load the handwritten digits that come with scikit-learn as 8 by 8 images. Show the shape of the whole set, then the first image, image, and its label. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-2-answer
+#| echo: true
+digits = load_digits()
+image = digits.images[0]
+print(digits.images.shape, digits.target[0])
+print(image)
+```
+
+###
+
+The set holds 1,797 grayscale images, each a grid of 8 rows and 8 columns with values from 0 to 16, and the first one is a 0. A color photo would add a third axis, one *channel* each for red, green, and blue, and a convolutional layer works on all the channels at once.
+
+### Exercise 3
+
+Change the code to cross-correlate `image` by hand with the 2 by 2 kernel `K` with rows (1, 2) and (3, 4), only where `K` fits inside. Show the shape, and compare with **SciPy**'s cross-correlation and its convolution with `K` flipped. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-3
+#| echo: false
+learnr2::question(
+  "Change the code to cross-correlate image by hand with the 2 by 2 kernel K with rows (1, 2) and (3, 4), only where K fits inside. Show the shape, and compare with SciPy's cross-correlation and its convolution with K flipped. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-3-answer
+#| echo: true
+image = load_digits().images[0]
+K = np.array([[1, 2], [3, 4]])
+by_hand = np.array([
+    [np.sum(image[i:i + 2, j:j + 2] * K) for j in range(7)]
+    for i in range(7)
+])
+print(by_hand.shape)
+print(np.array_equal(by_hand, correlate2d(image, K, mode="valid")))
+print(np.array_equal(by_hand, convolve2d(image, K[::-1, ::-1], mode="valid")))
+```
+
+###
+
+Each output sums a 2 by 2 patch of the image times the *kernel* `K`, so a kernel that must fit inside the image leaves a 7 by 7 *feature map*. Convolution is cross-correlation with the kernel flipped in both directions, and since a network learns its kernel anyway, most deep learning libraries skip the flip and still call the result convolution.
+
+### Exercise 4
+
+Change the code to cross-correlate `image` with a 3 by 3 kernel of ones three ways: with no zero padding, with enough to keep the output 8 by 8, and with enough that every pixel meets every kernel entry. Show the shapes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-4
+#| echo: false
+learnr2::question(
+  "Change the code to cross-correlate image with a 3 by 3 kernel of ones three ways: with no zero padding, with enough to keep the output 8 by 8, and with enough that every pixel meets every kernel entry. Show the shapes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-4-answer
+#| echo: true
+image = load_digits().images[0]
+ones = np.ones((3, 3))
+pd.DataFrame({
+    "padding": ["valid", "same", "full"],
+    "output_shape": [correlate2d(image, ones, mode=m).shape for m in ("valid", "same", "full")]
+})
+```
+
+###
+
+With an input of width m and a kernel of width k, *valid* convolution gives width m - k + 1, *same* convolution keeps width m, and *full* convolution gives m + k - 1, here 6, 8, and 10. Without padding a network shrinks by k - 1 pixels at every layer, so an 8 by 8 digit could pass through only three such layers before it was gone.
+
+### Exercise 5
+
+Change the code to make `edges`, the map in which each pixel of `image` has the pixel to its left subtracted, so it is 8 by 7. Show it, and check that it equals the cross-correlation of `image` with the kernel (-1, 1). Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-5
+#| echo: false
+learnr2::question(
+  "Change the code to make edges, the map in which each pixel of image has the pixel to its left subtracted, so it is 8 by 7. Show it, and check that it equals the cross-correlation of image with the kernel (-1, 1). Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-5-answer
+#| echo: true
+image = load_digits().images[0]
+edges = image[:, 1:] - image[:, :-1]
+print(edges)
+print(np.array_equal(edges, correlate2d(image, np.array([[-1, 1]]), mode="valid")))
+```
+
+###
+
+Large positive values mark the left edge of a stroke, where dark ink begins, and large negative values mark its right edge, so the two sides of the 0 show up as opposite signs. This two-weight kernel is the chapter's example of a detector for vertical edges.
+
+### Exercise 6
+
+Change the code to build `M`, the 56 by 64 matrix that gives the same map when it multiplies `image` flattened into one long vector. Check that it does, and count its entries and its nonzero entries. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-6
+#| echo: false
+learnr2::question(
+  "Change the code to build M, the 56 by 64 matrix that gives the same map when it multiplies image flattened into one long vector. Check that it does, and count its entries and its nonzero entries. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-6-answer
+#| echo: true
+image = load_digits().images[0]
+edges = image[:, 1:] - image[:, :-1]
+M = np.zeros((56, 64))
+for i in range(8):
+    for j in range(7):
+        M[i * 7 + j, i * 8 + j] = -1
+        M[i * 7 + j, i * 8 + j + 1] = 1
+print(np.array_equal(M @ image.ravel(), edges.ravel()))
+print(M.size, np.count_nonzero(M))
+```
+
+###
+
+Any convolution is a matrix product, but a very particular one: of the 3,584 entries only 112 are nonzero, and they are the same two numbers repeated row after row. A matrix that is mostly zeros is *sparse*, and one in which each row repeats the row above, moved one place along, is a *Toeplitz matrix*.
+
+### Exercise 7
+
+Change the code to count, for an image h pixels tall and w wide, the edge detector's arithmetic steps (three per output) and the entries and nonzero entries of its matrix. Do it for the digit and a 280 by 320 photo. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-7
+#| echo: false
+learnr2::question(
+  "Change the code to count, for an image h pixels tall and w wide, the edge detector's arithmetic steps (three per output) and the entries and nonzero entries of its matrix. Do it for the digit and a 280 by 320 photo. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-7-answer
+#| echo: true
+h, w = np.array([8, 280]), np.array([8, 320])
+outputs = h * (w - 1)
+pd.DataFrame({
+    "image": ["8 by 8 digit", "280 by 320 photo"],
+    "operations": 3 * outputs,
+    "matrix_entries": h * w * outputs,
+    "nonzero_entries": 2 * outputs
+})
+```
+
+###
+
+For the chapter's 280 by 320 photo the convolution needs 267,960 operations and 2 weights, while the matching matrix has 8,003,072,000 entries, of which only 178,640 are nonzero. The gap grows with the image, because the kernel stays the same size while the matrix grows with the product of the input and output sizes.
+
+### Exercise 8
+
+Change the code to shift `image` one pixel right, filling with zeros. Check whether the edge map of the shifted image equals the shifted edge map of `image`. Count how many of the 1,797 images pass this check. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-8
+#| echo: false
+learnr2::question(
+  "Change the code to shift image one pixel right, filling with zeros. Check whether the edge map of the shifted image equals the shifted edge map of image. Count how many of the 1,797 images pass this check. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-8-answer
+#| echo: true
+def edge_map(a):
+    return a[..., 1:] - a[..., :-1]
+
+def shift_right(a):
+    out = np.zeros_like(a)
+    out[..., 1:] = a[..., :-1]
+    return out
+
+images = load_digits().images
+image = images[0]
+print(np.array_equal(edge_map(shift_right(image)), shift_right(edge_map(image))))
+print(np.sum([np.array_equal(edge_map(shift_right(a)), shift_right(edge_map(a))) for a in images]))
+```
+
+###
+
+Convolution is *equivariant to translation*: shifting the input and then convolving gives the same result as convolving and then shifting the output. It holds exactly for 1,776 of the 1,797 images, and the other 21 are the ones with ink in their leftmost column, where the zero that slides in creates an edge that was not there before.
+
+### Exercise 9
+
+In your own words, what does it mean that convolution is equivariant to translation?
+
+```{r}
+#| label: convolution-and-pooling-9
+#| echo: false
+learnr2::question(
+  "In your own words, what does it mean that convolution is equivariant to translation?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It means that moving the input moves the output by the same amount and changes nothing else. A feature that convolution finds in one place, it finds in the same form wherever the feature moves.
+
+###
+
+Using one kernel everywhere in the image is called *parameter sharing*, and it is what makes the layer equivariant. Convolution is not equivariant to rotating or resizing an image, so those changes need other tools.
+
+### Exercise 10
+
+Change the code to make every image's detector stage: its edge map with negative values set to zero. At each position, compare each image with its shift, and show the share that change among outputs nonzero in either. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-10
+#| echo: false
+learnr2::question(
+  "Change the code to make every image's detector stage: its edge map with negative values set to zero. At each position, compare each image with its shift, and show the share that change among outputs nonzero in either. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-10-answer
+#| echo: true
+def edge_map(a):
+    return a[..., 1:] - a[..., :-1]
+
+def shift_right(a):
+    out = np.zeros_like(a)
+    out[..., 1:] = a[..., :-1]
+    return out
+
+images = load_digits().images
+detector = np.maximum(edge_map(images), 0)
+detector_shifted = np.maximum(edge_map(shift_right(images)), 0)
+active = (detector > 0) | (detector_shifted > 0)
+print(detector.shape, active.sum())
+print(round(float(np.mean(detector[active] != detector_shifted[active])), 4))
+```
+
+###
+
+At a fixed position, almost every active detector output changes when the digit moves one pixel, because equivariance moves each value to the neighboring position. A layer of a convolutional network has three stages, a convolution, a nonlinear *detector stage*, and pooling, and the pooling stage is what makes the output less sensitive to such moves.
+
+### Exercise 11
+
+Change the code to max-pool the detector stage, replacing each output with the largest value in the p by p square starting there, for p from 1 to 5. Show each pooled shape and the share of active outputs that change. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-11
+#| echo: false
+learnr2::question(
+  "Change the code to max-pool the detector stage, replacing each output with the largest value in the p by p square starting there, for p from 1 to 5. Show each pooled shape and the share of active outputs that change. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-11-answer
+#| echo: true
+from numpy.lib.stride_tricks import sliding_window_view
+
+def edge_map(a):
+    return a[..., 1:] - a[..., :-1]
+
+def shift_right(a):
+    out = np.zeros_like(a)
+    out[..., 1:] = a[..., :-1]
+    return out
+
+def max_pool(a, p):
+    return sliding_window_view(a, (p, p), axis=(1, 2)).max(axis=(-2, -1))
+
+images = load_digits().images
+detector = np.maximum(edge_map(images), 0)
+detector_shifted = np.maximum(edge_map(shift_right(images)), 0)
+rows = []
+for p in range(1, 6):
+    pooled, pooled_shifted = max_pool(detector, p), max_pool(detector_shifted, p)
+    active = (pooled > 0) | (pooled_shifted > 0)
+    rows.append({
+        "pool_width": p,
+        "pooled_shape": pooled.shape[1:],
+        "share_changed": round(float(np.mean(pooled[active] != pooled_shifted[active])), 4)
+    })
+pooling = pd.DataFrame(rows)
+pooling
+```
+
+###
+
+A pool of width 1 is no pooling at all, and the share that changes falls steadily as the pool widens, from 98.19% to 18.94% at width 5. *Max pooling* reports only the largest value in each neighborhood, so a one-pixel move changes its output only when the largest value enters or leaves the square.
+
+### Exercise 12
+
+Change the code to plot the share of active outputs that change against the width of the pool. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: convolution-and-pooling-12
+#| echo: false
+learnr2::question(
+  "Change the code to plot the share of active outputs that change against the width of the pool. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-12-answer
+#| echo: true
+#| fig-alt: "Line plot of the share of active outputs that change after a one-pixel shift against the width of the max pool from 1 to 5, falling from near 1 at width 1 to below 0.2 at width 5."
+from numpy.lib.stride_tricks import sliding_window_view
+
+def edge_map(a):
+    return a[..., 1:] - a[..., :-1]
+
+def shift_right(a):
+    out = np.zeros_like(a)
+    out[..., 1:] = a[..., :-1]
+    return out
+
+def max_pool(a, p):
+    return sliding_window_view(a, (p, p), axis=(1, 2)).max(axis=(-2, -1))
+
+images = load_digits().images
+detector = np.maximum(edge_map(images), 0)
+detector_shifted = np.maximum(edge_map(shift_right(images)), 0)
+rows = []
+for p in range(1, 6):
+    pooled, pooled_shifted = max_pool(detector, p), max_pool(detector_shifted, p)
+    active = (pooled > 0) | (pooled_shifted > 0)
+    rows.append({"pool_width": p, "share_changed": np.mean(pooled[active] != pooled_shifted[active])})
+pooling = pd.DataFrame(rows)
+
+fig, ax = plt.subplots()
+ax.plot(pooling["pool_width"], pooling["share_changed"], marker="o")
+plt.show()
+```
+
+###
+
+The steepest fall comes between widths 2 and 3, where the share drops by almost half. The pooled map also shrinks as the pool widens, from 8 by 7 outputs at width 1 to 4 by 3 at width 5.
+
+### Exercise 13
+
+Finish the plot. Show the share as a percentage, and label the width 1 point as no pooling. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: convolution-and-pooling-13
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the share as a percentage, and label the width 1 point as no pooling. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-13-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the percentage of active edge-detector outputs that change when 1,797 handwritten digits move one pixel to the right, against max-pool width from 1 to 5, showing that almost all outputs change with no pooling and fewer than one in five change with a pool of width 5."
+from numpy.lib.stride_tricks import sliding_window_view
+from matplotlib.ticker import PercentFormatter
+
+def edge_map(a):
+    return a[..., 1:] - a[..., :-1]
+
+def shift_right(a):
+    out = np.zeros_like(a)
+    out[..., 1:] = a[..., :-1]
+    return out
+
+def max_pool(a, p):
+    return sliding_window_view(a, (p, p), axis=(1, 2)).max(axis=(-2, -1))
+
+images = load_digits().images
+detector = np.maximum(edge_map(images), 0)
+detector_shifted = np.maximum(edge_map(shift_right(images)), 0)
+rows = []
+for p in range(1, 6):
+    pooled, pooled_shifted = max_pool(detector, p), max_pool(detector_shifted, p)
+    active = (pooled > 0) | (pooled_shifted > 0)
+    rows.append({"pool_width": p, "share_changed": np.mean(pooled[active] != pooled_shifted[active])})
+pooling = pd.DataFrame(rows)
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(pooling["pool_width"], pooling["share_changed"], marker="o", linewidth=2)
+ax.annotate("No pooling", (1, pooling["share_changed"][0]), xytext=(1.25, 0.95))
+ax.set_xticks(range(1, 6))
+ax.set_ylim(0, 1.05)
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Outputs Changed by a One-Pixel Shift, by Max-Pool Width", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Wider max pooling makes the edge detector far less sensitive to where a digit sits", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Width of the max pool (pixels)")
+ax.set_ylabel("Active outputs that change")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: scikit-learn handwritten digits (1,797 images of 8 by 8 pixels), each shifted one pixel right", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Pooling gives *invariance to small translations*, which helps when what matters is whether a feature is present rather than exactly where. The chapter describes it as an infinitely strong prior, a belief built into the architecture that no amount of data can overturn, and it hurts when exact positions matter.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: convolution-and-pooling-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the share of active edge-detector outputs that change when each handwritten digit moves one pixel to the right, for max pools of width 1 to 5. With no pooling nearly all of them change, and the share falls steadily to below one in five at width 5.
+
+###
+
+The chapter draws these ideas from the visual cortex, where *simple cells* respond to a pattern at one place, much like the detector stage, and *complex cells* respond to the same pattern over a small region, much like pooling. David Hubel and Torsten Wiesel found these cells by recording from single neurons in cats, work later recognized with a Nobel prize.
+
+### Exercise 15
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add convolution, edge detection, and max pooling
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-15
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add convolution, edge detection, and max pooling In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+convolutional-networks $ git log --oneline -3
+6b1d0e4 Add convolution, edge detection, and max pooling
+2a9c7f1 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+A *separable* kernel is the outer product of one vector per axis, and convolving with each vector in turn is much cheaper than convolving with the full kernel. For a kernel w entries wide in d dimensions, the cost falls from about w to the power d to about w times d.
+
+## A small convolutional network
+
+A convolutional network stacks convolution, detector, and pooling stages and learns its kernels from data. This section trains one on the digits beside an ordinary feedforward network with a similar number of weights, and tests both on digits that have moved.
+
+### Exercise 1
+
+Start a new chunk that loads the digits as a **PyTorch** tensor `X` of shape 1,797 by 1 by 8 by 8, scaled from 0 to 1, with labels `y`. Split off 25% as test images, stratified by digit, with seed 1. Show the shapes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the digits as a PyTorch tensor X of shape 1,797 by 1 by 8 by 8, scaled from 0 to 1, with labels y. Split off 25% as test images, stratified by digit, with seed 1. Show the shapes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-1-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+y = torch.tensor(digits.target)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+print(X_train.shape, X_test.shape)
+```
+
+###
+
+**PyTorch** stores a batch of images as a four-axis tensor: images, channels, rows, and columns, with one channel here because the digits are grayscale. The 1,347 training images teach the networks, and the 450 test images stay unseen until the end.
+
+### Exercise 2
+
+Change the code to make a convolutional layer of 8 kernels, each 3 by 3, padded to keep the 8 by 8 size, and a fully connected layer from the 64 pixels to the same 512 outputs. Count each layer's parameters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-2
+#| echo: false
+learnr2::question(
+  "Change the code to make a convolutional layer of 8 kernels, each 3 by 3, padded to keep the 8 by 8 size, and a fully connected layer from the 64 pixels to the same 512 outputs. Count each layer's parameters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-2-answer
+#| echo: true
+conv = nn.Conv2d(1, 8, kernel_size=3, padding=1)
+dense = nn.Linear(64, 512)
+print(sum(p.numel() for p in conv.parameters()), sum(p.numel() for p in dense.parameters()))
+```
+
+###
+
+The convolutional layer needs 80 parameters, 9 weights and one bias for each of its 8 kernels, while the fully connected layer needs 33,280 for the same number of outputs. Each output of the convolution looks at only 9 pixels, its *receptive field*, and that *sparse connectivity* together with parameter sharing is where the saving comes from.
+
+### Exercise 3
+
+Change the code to build `cnn`, the network below, with seed 1. Show the shape of one image's output after each stage. Render.
+
+```default
+convolution: 8 kernels, 3 by 3, padded to keep 8 by 8
+rectified linear function
+max pooling: 2 by 2
+convolution: 16 kernels, 3 by 3, padded the same way
+rectified linear function
+max over all positions
+fully connected: 16 inputs to 10 outputs
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-3
+#| echo: false
+learnr2::question(
+  "Change the code to build cnn, the network below, with seed 1. Show the shape of one image's output after each stage. Render. convolution: 8 kernels, 3 by 3, padded to keep 8 by 8 rectified linear function max pooling: 2 by 2 convolution: 16 kernels, 3 by 3, padded the same way rectified linear function max over all positions fully connected: 16 inputs to 10 outputs In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-3-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+torch.manual_seed(1)
+cnn = nn.Sequential(
+    nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+    nn.Flatten(), nn.Linear(16, 10)
+)
+out = X[:1]
+for layer in cnn:
+    out = layer(out)
+    print(type(layer).__name__, tuple(out.shape))
+```
+
+###
+
+The 2 by 2 pooling halves each side to 4 by 4, and the final max over all positions turns each of the 16 feature maps into one number, whatever the image's size. That last step lets one network take images of any size, since a fully connected layer alone needs an input of fixed length.
+
+### Exercise 4
+
+Change the code to build `mlp`, with seed 1, an ordinary feedforward network with one hidden layer of 20 rectified linear units between the 64 pixels and the 10 outputs. Count the parameters of `cnn` and of `mlp`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-4
+#| echo: false
+learnr2::question(
+  "Change the code to build mlp, with seed 1, an ordinary feedforward network with one hidden layer of 20 rectified linear units between the 64 pixels and the 10 outputs. Count the parameters of cnn and of mlp. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-4-answer
+#| echo: true
+torch.manual_seed(1)
+cnn = nn.Sequential(
+    nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+    nn.Flatten(), nn.Linear(16, 10)
+)
+torch.manual_seed(1)
+mlp = nn.Sequential(nn.Flatten(), nn.Linear(64, 20), nn.ReLU(), nn.Linear(20, 10))
+pd.DataFrame({
+    "model": ["cnn", "mlp"],
+    "parameters": [sum(p.numel() for p in m.parameters()) for m in (cnn, mlp)]
+})
+```
+
+###
+
+The two networks have about the same number of parameters, 1,418 against 1,510, so neither wins by sheer size. The difference is where the weights go: `cnn` spends most of its parameters on kernels that it reuses at every position, and `mlp` gives each pixel its own weight into each hidden unit.
+
+### Exercise 5
+
+Change the code to pass every digit, and every digit shifted one pixel to the right, through each untrained network up to its last layer. Show the average size of the change in those features, relative to the size of the original features. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-5
+#| echo: false
+learnr2::question(
+  "Change the code to pass every digit, and every digit shifted one pixel to the right, through each untrained network up to its last layer. Show the average size of the change in those features, relative to the size of the original features. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-5-answer
+#| echo: true
+def shift(images, k):
+    out = torch.roll(images, k, dims=3)
+    if k > 0:
+        out[..., :k] = 0
+    elif k < 0:
+        out[..., k:] = 0
+    return out
+
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+torch.manual_seed(1)
+cnn = nn.Sequential(
+    nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+    nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+    nn.Flatten(), nn.Linear(16, 10)
+)
+torch.manual_seed(1)
+mlp = nn.Sequential(nn.Flatten(), nn.Linear(64, 20), nn.ReLU(), nn.Linear(20, 10))
+with torch.no_grad():
+    for name, model in [("cnn", cnn), ("mlp", mlp)]:
+        features, moved = model[:-1](X), model[:-1](shift(X, 1))
+        change = torch.linalg.norm(moved - features, dim=1) / torch.linalg.norm(features, dim=1)
+        print(name, round(change.mean().item(), 2))
+```
+
+###
+
+Before any training, a one-pixel shift moves the convolutional network's 16 features by about a fifth of their size and the feedforward network's 20 hidden units by about four fifths. The resistance to shifts is built into the architecture rather than learned, which is the chapter's sense of an infinitely strong prior.
+
+### Exercise 6
+
+Change the code to train each network with seed 1 on the training images for 100 full-batch steps of the Adam optimizer, with learning rate 0.01 and the cross-entropy loss. Show each one's final training loss and its accuracy on the test images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-6
+#| echo: false
+learnr2::question(
+  "Change the code to train each network with seed 1 on the training images for 100 full-batch steps of the Adam optimizer, with learning rate 0.01 and the cross-entropy loss. Show each one's final training loss and its accuracy on the test images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-6-answer
+#| echo: true
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+        nn.Flatten(), nn.Linear(16, 10)
+    )
+
+def make_mlp():
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 20), nn.ReLU(), nn.Linear(20, 10))
+
+def train(make, X, y):
+    torch.manual_seed(1)
+    model = make()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(100):
+        optimizer.zero_grad()
+        loss = nn.functional.cross_entropy(model(X), y)
+        loss.backward()
+        optimizer.step()
+    return model, loss.item()
+
+def accuracy(model, X, y):
+    with torch.no_grad():
+        return (model(X).argmax(dim=1) == y).float().mean().item()
+
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+y = torch.tensor(digits.target)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+cnn, cnn_loss = train(make_cnn, X_train, y_train)
+mlp, mlp_loss = train(make_mlp, X_train, y_train)
+pd.DataFrame({
+    "model": ["cnn", "mlp"],
+    "training_loss": [round(cnn_loss, 3), round(mlp_loss, 3)],
+    "test_accuracy": [round(accuracy(m, X_test, y_test), 3) for m in (cnn, mlp)]
+})
+```
+
+###
+
+Both networks reach about 97% accuracy on test digits that sit where the training digits sat, so on this test the convolution buys nothing. Training a network with **PyTorch** can give slightly different numbers on different computers, so expect your results to be close to ours rather than identical.
+
+### Exercise 7
+
+Change the code to measure both trained networks' test accuracy after moving every test digit 1 pixel to the right, with zeros filling the empty column. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-7
+#| echo: false
+learnr2::question(
+  "Change the code to measure both trained networks' test accuracy after moving every test digit 1 pixel to the right, with zeros filling the empty column. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-7-answer
+#| echo: true
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+        nn.Flatten(), nn.Linear(16, 10)
+    )
+
+def make_mlp():
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 20), nn.ReLU(), nn.Linear(20, 10))
+
+def train(make, X, y):
+    torch.manual_seed(1)
+    model = make()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(100):
+        optimizer.zero_grad()
+        loss = nn.functional.cross_entropy(model(X), y)
+        loss.backward()
+        optimizer.step()
+    return model, loss.item()
+
+def accuracy(model, X, y):
+    with torch.no_grad():
+        return (model(X).argmax(dim=1) == y).float().mean().item()
+
+def shift(images, k):
+    out = torch.roll(images, k, dims=3)
+    if k > 0:
+        out[..., :k] = 0
+    elif k < 0:
+        out[..., k:] = 0
+    return out
+
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+y = torch.tensor(digits.target)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+cnn, _ = train(make_cnn, X_train, y_train)
+mlp, _ = train(make_mlp, X_train, y_train)
+pd.DataFrame({
+    "model": ["cnn", "mlp"],
+    "shifted_accuracy": [round(accuracy(m, shift(X_test, 1), y_test), 3) for m in (cnn, mlp)]
+})
+```
+
+###
+
+A move of one pixel, an eighth of the image's width, cuts both networks' accuracy, but the feedforward network falls to about half while the convolutional network keeps about 70%. The training digits are all roughly centered, so neither network ever saw a digit in this position.
+
+### Exercise 8
+
+Change the code to measure both networks' test accuracy for shifts from 3 pixels left to 3 pixels right, as a table `results` with one row per model and shift. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-8
+#| echo: false
+learnr2::question(
+  "Change the code to measure both networks' test accuracy for shifts from 3 pixels left to 3 pixels right, as a table results with one row per model and shift. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-8-answer
+#| echo: true
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+        nn.Flatten(), nn.Linear(16, 10)
+    )
+
+def make_mlp():
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 20), nn.ReLU(), nn.Linear(20, 10))
+
+def train(make, X, y):
+    torch.manual_seed(1)
+    model = make()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(100):
+        optimizer.zero_grad()
+        loss = nn.functional.cross_entropy(model(X), y)
+        loss.backward()
+        optimizer.step()
+    return model, loss.item()
+
+def accuracy(model, X, y):
+    with torch.no_grad():
+        return (model(X).argmax(dim=1) == y).float().mean().item()
+
+def shift(images, k):
+    out = torch.roll(images, k, dims=3)
+    if k > 0:
+        out[..., :k] = 0
+    elif k < 0:
+        out[..., k:] = 0
+    return out
+
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+y = torch.tensor(digits.target)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+models = {"Convolutional": train(make_cnn, X_train, y_train)[0], "Feedforward": train(make_mlp, X_train, y_train)[0]}
+results = pd.DataFrame([
+    {"model": name, "shift": k, "accuracy": round(accuracy(model, shift(X_test, k), y_test), 3)}
+    for name, model in models.items() for k in range(-3, 4)
+])
+results.pivot(index="shift", columns="model", values="accuracy")
+```
+
+###
+
+At every nonzero shift the convolutional network is ahead, and by 2 pixels the feedforward network is close to guessing, which would be right one time in ten. Shifts in the two directions are not quite alike, because the digits do not sit exactly in the middle of their images.
+
+### Exercise 9
+
+Change the code to plot test accuracy against the shift, with one line for each network. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: a-small-convolutional-network-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot test accuracy against the shift, with one line for each network. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-9-answer
+#| echo: true
+#| fig-alt: "Line plot of test accuracy against horizontal shift from minus 3 to 3 pixels, with one line for each network, both peaking near 0.97 at no shift and the convolutional line staying above the feedforward line at every other shift."
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+        nn.Flatten(), nn.Linear(16, 10)
+    )
+
+def make_mlp():
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 20), nn.ReLU(), nn.Linear(20, 10))
+
+def train(make, X, y):
+    torch.manual_seed(1)
+    model = make()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(100):
+        optimizer.zero_grad()
+        loss = nn.functional.cross_entropy(model(X), y)
+        loss.backward()
+        optimizer.step()
+    return model, loss.item()
+
+def accuracy(model, X, y):
+    with torch.no_grad():
+        return (model(X).argmax(dim=1) == y).float().mean().item()
+
+def shift(images, k):
+    out = torch.roll(images, k, dims=3)
+    if k > 0:
+        out[..., :k] = 0
+    elif k < 0:
+        out[..., k:] = 0
+    return out
+
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+y = torch.tensor(digits.target)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+models = {"Convolutional": train(make_cnn, X_train, y_train)[0], "Feedforward": train(make_mlp, X_train, y_train)[0]}
+results = pd.DataFrame([
+    {"model": name, "shift": k, "accuracy": accuracy(model, shift(X_test, k), y_test)}
+    for name, model in models.items() for k in range(-3, 4)
+])
+
+fig, ax = plt.subplots()
+for name, group in results.groupby("model"):
+    ax.plot(group["shift"], group["accuracy"], marker="o", label=name)
+ax.legend()
+plt.show()
+```
+
+###
+
+Both curves peak at no shift and fall away on each side, but the convolutional network's curve is wider. The networks were trained only on unshifted digits, so every point away from 0 measures how well each one copes with something it never saw.
+
+### Exercise 10
+
+Finish the plot. Show accuracy as a percentage, and mark the accuracy of random guessing. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: a-small-convolutional-network-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show accuracy as a percentage, and mark the accuracy of random guessing. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of test accuracy on 450 handwritten digits against a horizontal shift from 3 pixels left to 3 pixels right, for a convolutional and a feedforward network of similar size, showing both near 97 percent with no shift and the convolutional network keeping far more accuracy when digits move, while the feedforward network falls close to the 10 percent of random guessing by 2 pixels."
+from matplotlib.ticker import PercentFormatter
+
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveMaxPool2d(1),
+        nn.Flatten(), nn.Linear(16, 10)
+    )
+
+def make_mlp():
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 20), nn.ReLU(), nn.Linear(20, 10))
+
+def train(make, X, y):
+    torch.manual_seed(1)
+    model = make()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(100):
+        optimizer.zero_grad()
+        loss = nn.functional.cross_entropy(model(X), y)
+        loss.backward()
+        optimizer.step()
+    return model, loss.item()
+
+def accuracy(model, X, y):
+    with torch.no_grad():
+        return (model(X).argmax(dim=1) == y).float().mean().item()
+
+def shift(images, k):
+    out = torch.roll(images, k, dims=3)
+    if k > 0:
+        out[..., :k] = 0
+    elif k < 0:
+        out[..., k:] = 0
+    return out
+
+digits = load_digits()
+X = torch.tensor(digits.images / 16, dtype=torch.float32).unsqueeze(1)
+y = torch.tensor(digits.target)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+models = {
+    "Convolutional (1,418 parameters)": train(make_cnn, X_train, y_train)[0],
+    "Feedforward (1,510 parameters)": train(make_mlp, X_train, y_train)[0]
+}
+results = pd.DataFrame([
+    {"model": name, "shift": k, "accuracy": accuracy(model, shift(X_test, k), y_test)}
+    for name, model in models.items() for k in range(-3, 4)
+])
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name, group in results.groupby("model"):
+    ax.plot(group["shift"], group["accuracy"], marker="o", linewidth=2, label=name)
+ax.axhline(0.1, color="#888888", linestyle="--", linewidth=1)
+ax.text(1.6, 0.12, "Random guessing", fontsize=9, color="#555555")
+ax.set_ylim(0, 1.2)
+ax.set_yticks(np.arange(0, 1.01, 0.2))
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Test Accuracy on Shifted Digits by Network", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Only the convolutional network keeps much of its accuracy when digits move sideways", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Horizontal shift of the test digits (pixels, negative is left)")
+ax.set_ylabel("Test accuracy")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="upper center", ncol=2)
+fig.text(0.01, 0.01, "Source: scikit-learn handwritten digits, 450 test images; networks trained on 1,347 unshifted images, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The convolutional network's advantage comes from its kernels and pooling, not from extra parameters or extra data. Neither network is perfect off center, partly because a shift of 2 or 3 pixels pushes part of almost every digit off the edge of so small an image.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: a-small-convolutional-network-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the test accuracy of a convolutional and a feedforward network of similar size when the test digits are shifted from 3 pixels left to 3 pixels right. Both are about 97% accurate with no shift, but the convolutional network keeps much more of its accuracy as the digits move, while the feedforward network nears random guessing.
+
+###
+
+Convolutional networks were among the first deep networks to work well and to earn money: by the late 1990s one built at AT&T was reading more than a tenth of the checks written in the United States. Today's boom in deep learning dates from 2012, when a convolutional network took first place in the ImageNet image-classification contest.
+
+## Summary
+
+This tutorial covered [Chapter 9: Convolutional Networks](https://www.deeplearningbook.org/contents/convnets.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, **Matplotlib**, **scikit-learn**, and **PyTorch** to compute convolutions by hand, detect edges in handwritten digits, measure what max pooling does to a shifted image, and train a small convolutional network against an ordinary feedforward network.
+
+For the code, see the [PyTorch convolution layers reference](https://docs.pytorch.org/docs/stable/nn.html#convolution-layers) and the [SciPy signal processing guide](https://docs.scipy.org/doc/scipy/tutorial/signal.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `convolutional-networks` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your convolutional-networks repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/convolutional-networks/blob/main/work.qmd
+```
+
+###
+
+The chapter leaves out how to choose an architecture, because the best design for a benchmark changes every few months, while the building blocks stay the same. Your `work.qmd` tests two of those blocks, convolution and pooling, on real digits.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/convolutional-networks/work.html
+```
+
+###
+
+Convolutional networks specialize a neural network to data on a grid, and they have done best on images. Chapter 10 turns to recurrent networks, which specialize a network to sequences instead.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "convolutional-networks")
+```

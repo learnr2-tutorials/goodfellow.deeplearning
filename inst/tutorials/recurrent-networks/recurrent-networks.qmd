@@ -1,0 +1,1315 @@
+---
+title: "Sequence Modeling: Recurrent and Recursive Nets"
+subtitle: "Repeated multiplication by a recurrent weight matrix, vanishing and exploding gradients, gradient clipping, and a recurrent network against an LSTM on a memory task."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 10
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 10: Sequence Modeling: Recurrent and Recursive Nets](https://www.deeplearningbook.org/contents/rnn.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[PyTorch](https://docs.pytorch.org/docs/stable/)** to multiply a state by the same matrix again and again, watch gradients vanish and explode, clip them, and train a recurrent network and an LSTM to remember a number across a gap. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `recurrent-networks`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Sequence Modeling: Recurrent and Recursive Nets"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named recurrent-networks. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Sequence Modeling: Recurrent and Recursive Nets\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A *recurrent neural network* processes a sequence one element at a time, carrying a hidden state forward and applying the same weights at every step. Sharing those weights across time is what lets one network read sequences of any length, in the way that a convolutional network shares its kernel across positions in an image.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `torch`, and `nn` from `torch`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, torch, and nn from torch. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+```
+
+###
+
+**PyTorch** provides the plain recurrent layer and the LSTM layer used in this tutorial, and **TensorFlow** and **JAX** offer the same layers. The first topic needs only **NumPy**, because a purely linear recurrent network is nothing more than repeated matrix multiplication.
+
+## Unfolding and long-term dependencies
+
+*Unfolding* a recurrent network writes out its loop as a chain, one copy of the same function for each time step, so that a gradient sent back through time passes through the same matrix again and again. This section multiplies by a recurrent weight matrix many times and measures how gradients shrink or grow along the chain.
+
+### Exercise 1
+
+Add a chunk that shows what happens to a state of 1 multiplied by the same weight w at every step, for w of 0.9, 1.0, and 1.1, after 10 steps and after 50. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that shows what happens to a state of 1 multiplied by the same weight w at every step, for w of 0.9, 1.0, and 1.1, after 10 steps and after 50. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-1-answer
+#| echo: true
+pd.DataFrame({
+    "w": [0.9, 1.0, 1.1],
+    "after_10": [round(w ** 10, 4) for w in (0.9, 1.0, 1.1)],
+    "after_50": [round(w ** 50, 4) for w in (0.9, 1.0, 1.1)]
+})
+```
+
+###
+
+The smallest change in w decides everything: after 50 steps the state is 0.0052 for w = 0.9 and 117.3909 for w = 1.1. A recurrent network applies one weight at every step, so its state, and the gradient that flows back along the same path, either dies away or blows up.
+
+### Exercise 2
+
+Change the code to build the 2 by 2 recurrent weight matrix `W` = Q Λ Qᵀ, where `Q` rotates the plane by 30 degrees and Λ has 1.1 and 0.6 on its diagonal. Show `W` and its eigenvalues and eigenvectors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-2
+#| echo: false
+learnr2::question(
+  "Change the code to build the 2 by 2 recurrent weight matrix W = Q Λ Qᵀ, where Q rotates the plane by 30 degrees and Λ has 1.1 and 0.6 on its diagonal. Show W and its eigenvalues and eigenvectors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-2-answer
+#| echo: true
+t = np.radians(30)
+Q = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+W = Q @ np.diag([1.1, 0.6]) @ Q.T
+print(W.round(4))
+eigenvalues, vectors = np.linalg.eigh(W)
+print(eigenvalues)
+print(vectors.round(4))
+```
+
+###
+
+`W` looks unremarkable, with every entry below 1, yet it stretches the direction (0.866, 0.5) by 1.1 and shrinks the direction at right angles to it by 0.6. Those two eigenvalues, not the entries, decide what repeated multiplication by `W` does.
+
+### Exercise 3
+
+Change the code to start from the state h = (0, 1) and multiply it by `W` 40 times. Show, at steps 0, 5, 10, 20, and 40, the length of h and its angle in degrees from the eigenvector whose eigenvalue is 1.1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-3
+#| echo: false
+learnr2::question(
+  "Change the code to start from the state h = (0, 1) and multiply it by W 40 times. Show, at steps 0, 5, 10, 20, and 40, the length of h and its angle in degrees from the eigenvector whose eigenvalue is 1.1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-3-answer
+#| echo: true
+t = np.radians(30)
+Q = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+W = Q @ np.diag([1.1, 0.6]) @ Q.T
+h = np.array([0.0, 1.0])
+rows = []
+for step in range(41):
+    if step in (0, 5, 10, 20, 40):
+        cosine = abs(h @ Q[:, 0]) / np.linalg.norm(h)
+        rows.append({
+            "step": step,
+            "length": round(np.linalg.norm(h), 4),
+            "angle": round(np.degrees(np.arccos(min(cosine, 1.0))), 4)
+        })
+    h = W @ h
+pd.DataFrame(rows)
+```
+
+###
+
+The state first shrinks, to a length of 0.8081 at step 5, then grows without limit, and its angle from the leading eigenvector falls from 60 degrees to 0. This is the *power method*: repeated multiplication throws away every part of the state except the part along the eigenvector with the largest eigenvalue.
+
+### Exercise 4
+
+Change the code to compute the state after 40 steps in one move, as Q Λ⁴⁰ Qᵀ h, and check that it matches the step-by-step result. Show the two parts of the starting state along the eigenvectors, and the same two parts after 40 steps. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute the state after 40 steps in one move, as Q Λ⁴⁰ Qᵀ h, and check that it matches the step-by-step result. Show the two parts of the starting state along the eigenvectors, and the same two parts after 40 steps. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-4-answer
+#| echo: true
+t = np.radians(30)
+Q = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+W = Q @ np.diag([1.1, 0.6]) @ Q.T
+h0 = np.array([0.0, 1.0])
+h = h0
+for step in range(40):
+    h = W @ h
+direct = Q @ np.diag([1.1 ** 40, 0.6 ** 40]) @ Q.T @ h0
+print(np.allclose(h, direct))
+print(Q.T @ h0, Q.T @ h)
+```
+
+###
+
+Each part is simply multiplied by its eigenvalue at every step, so after 40 steps the part along the first eigenvector has grown from 0.5 to about 22.6 and the other has shrunk to around 10^-9. The chapter writes this as h at step t = Q Λ to the power t Qᵀ h at step 0, a recurrence that has been unfolded into a formula with no loop in it.
+
+### Exercise 5
+
+Change the code to draw, with seed 1, a 50 by 50 matrix `A` of standard normal entries, as the recurrent weights of a network with 50 hidden units. Show its largest eigenvalue magnitude and the share of its eigenvalues that are complex. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-5
+#| echo: false
+learnr2::question(
+  "Change the code to draw, with seed 1, a 50 by 50 matrix A of standard normal entries, as the recurrent weights of a network with 50 hidden units. Show its largest eigenvalue magnitude and the share of its eigenvalues that are complex. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-5-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 50))
+eigenvalues = np.linalg.eigvals(A)
+radius = np.abs(eigenvalues).max()
+print(round(radius, 4))
+print(np.mean(np.abs(eigenvalues.imag) > 1e-9))
+```
+
+###
+
+A recurrent matrix need not be symmetric, so most of its eigenvalues, 88% here, are complex numbers, which correspond to rotation as well as stretching. Only their magnitudes matter for growth, and the largest magnitude, 7.1348 here, is the matrix's *spectral radius*.
+
+### Exercise 6
+
+Change the code to send a gradient back 50 steps through a linear network with the weights below, at spectral radius 0.9, 1.0, and 1.1. Show its length after 10, 30, and 50 steps. Render.
+
+```default
+seed: 1, drawing A first and then g0
+A: 50 by 50 standard normal entries, rescaled to each spectral radius
+g0: the starting gradient, 50 standard normal entries scaled to length 1
+one step back: multiply by the transpose of the rescaled A
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-6
+#| echo: false
+learnr2::question(
+  "Change the code to send a gradient back 50 steps through a linear network with the weights below, at spectral radius 0.9, 1.0, and 1.1. Show its length after 10, 30, and 50 steps. Render. seed: 1, drawing A first and then g0 A: 50 by 50 standard normal entries, rescaled to each spectral radius g0: the starting gradient, 50 standard normal entries scaled to length 1 one step back: multiply by the transpose of the rescaled A In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-6-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 50))
+g0 = rng.normal(size=50)
+g0 = g0 / np.linalg.norm(g0)
+radius = np.abs(np.linalg.eigvals(A)).max()
+
+rows = []
+for r in (0.9, 1.0, 1.1):
+    W = r * A / radius
+    g = g0
+    for step in range(1, 51):
+        g = W.T @ g
+        if step in (10, 30, 50):
+            rows.append({"radius": r, "steps": step, "length": np.linalg.norm(g)})
+pd.DataFrame(rows).pivot(index="steps", columns="radius", values="length").round(4)
+```
+
+###
+
+With spectral radius 0.9 the gradient shrinks to 0.0018 after 50 steps, and with 1.1 it grows to 41.7451, while with 1.0 it settles between 0.3 and 0.4. Learning a dependency that spans 50 steps needs that gradient, so a network whose spectral radius is below 1 forgets the distant past and one whose radius is above 1 is swamped by it.
+
+### Exercise 7
+
+In your own words, what is the spectral radius of a matrix?
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is the spectral radius of a matrix?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The spectral radius is the largest magnitude among a matrix's eigenvalues. Multiplying by the matrix again and again makes a vector shrink toward zero when the spectral radius is below 1 and grow without limit when it is above 1.
+
+###
+
+With the leading eigenvalue in charge, the rule for a linear recurrence is simple: radius below 1 means *vanishing gradients* and radius above 1 means *exploding gradients*. *Echo state networks* skip learning the recurrent weights altogether, setting them so the spectral radius sits near the edge of stability and training only the output layer.
+
+### Exercise 8
+
+Change the code to keep only the spectral radius 1.1 case. Clip its gradient after 50 steps so that its length is at most 1, and show the length before and after clipping and the cosine of the angle between the two. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-8
+#| echo: false
+learnr2::question(
+  "Change the code to keep only the spectral radius 1.1 case. Clip its gradient after 50 steps so that its length is at most 1, and show the length before and after clipping and the cosine of the angle between the two. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-8-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 50))
+g0 = rng.normal(size=50)
+g0 = g0 / np.linalg.norm(g0)
+W = 1.1 * A / np.abs(np.linalg.eigvals(A)).max()
+
+g = g0
+for step in range(50):
+    g = W.T @ g
+threshold = 1.0
+clipped = g * threshold / np.linalg.norm(g) if np.linalg.norm(g) > threshold else g
+print(round(np.linalg.norm(g), 4), round(np.linalg.norm(clipped), 4))
+print(round(g @ clipped / (np.linalg.norm(g) * np.linalg.norm(clipped)), 4))
+```
+
+###
+
+*Gradient clipping* rescales a gradient whose length passes a threshold, here from 41.7451 down to 1, and the cosine of 1 shows that its direction is unchanged. A training step then still moves downhill, but it can no longer throw the parameters far away when the loss surface has a steep cliff.
+
+### Exercise 9
+
+Change the code to draw, after `g0`, 50 by 50 standard normal inputs `X`, one row per step. Run a tanh network with spectral radius 1.1 forward through them, then send `g0` back through it, and compare with the linear network. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-9
+#| echo: false
+learnr2::question(
+  "Change the code to draw, after g0, 50 by 50 standard normal inputs X, one row per step. Run a tanh network with spectral radius 1.1 forward through them, then send g0 back through it, and compare with the linear network. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-9-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 50))
+g0 = rng.normal(size=50)
+g0 = g0 / np.linalg.norm(g0)
+X = rng.normal(size=(50, 50))
+radius = np.abs(np.linalg.eigvals(A)).max()
+
+def backprop(W, tanh):
+    h, states = np.zeros(50), []
+    for x in X:
+        h = np.tanh(W @ h + x)
+        states.append(h)
+    g, lengths = g0, [1.0]
+    for h in reversed(states):
+        g = W.T @ ((1 - h ** 2) * g) if tanh else W.T @ g
+        lengths.append(np.linalg.norm(g))
+    return lengths
+
+W = 1.1 * A / radius
+pd.DataFrame({
+    "steps": [10, 30, 50],
+    "linear": [backprop(W, False)[s] for s in (10, 30, 50)],
+    "tanh": [backprop(W, True)[s] for s in (10, 30, 50)]
+})
+```
+
+###
+
+The same weights that make the linear gradient explode make the tanh gradient vanish, to around 10^-9 after 50 steps. Each step back multiplies by the slope of tanh, 1 - h², which is below 1 everywhere and close to 0 wherever a unit is saturated near -1 or 1.
+
+### Exercise 10
+
+Change the code to make `norms`, a table of the gradient's length at every step from 0 to 50 for four networks: linear with spectral radius 0.9, 1.0, and 1.1, and tanh with 1.1. Show every tenth step. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-10
+#| echo: false
+learnr2::question(
+  "Change the code to make norms, a table of the gradient's length at every step from 0 to 50 for four networks: linear with spectral radius 0.9, 1.0, and 1.1, and tanh with 1.1. Show every tenth step. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-10-answer
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 50))
+g0 = rng.normal(size=50)
+g0 = g0 / np.linalg.norm(g0)
+X = rng.normal(size=(50, 50))
+radius = np.abs(np.linalg.eigvals(A)).max()
+
+def backprop(W, tanh):
+    h, states = np.zeros(50), []
+    for x in X:
+        h = np.tanh(W @ h + x)
+        states.append(h)
+    g, lengths = g0, [1.0]
+    for h in reversed(states):
+        g = W.T @ ((1 - h ** 2) * g) if tanh else W.T @ g
+        lengths.append(np.linalg.norm(g))
+    return lengths
+
+cases = {
+    "Linear, radius 0.9": (0.9, False),
+    "Linear, radius 1.0": (1.0, False),
+    "Linear, radius 1.1": (1.1, False),
+    "Tanh, radius 1.1": (1.1, True)
+}
+norms = pd.DataFrame({name: backprop(r * A / radius, tanh) for name, (r, tanh) in cases.items()})
+norms.index.name = "steps_back"
+norms.iloc[::10].T.map("{:.1e}".format)
+```
+
+###
+
+Each linear column changes by roughly the same factor every step, which is exponential growth or decay, while the tanh column falls faster still. On an ordinary axis the exploding column would squash the others flat, so a plot of these lengths needs a log scale.
+
+### Exercise 11
+
+Change the code to plot the length of the gradient against the number of steps back, one line for each network, with the length on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot the length of the gradient against the number of steps back, one line for each network, with the length on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-11-answer
+#| fig-alt: "Line plot of gradient length on a log scale against steps back from 0 to 50 for four networks, with the linear radius 1.1 line rising, the radius 1.0 line roughly level, and the radius 0.9 and tanh lines falling, the tanh line fastest."
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 50))
+g0 = rng.normal(size=50)
+g0 = g0 / np.linalg.norm(g0)
+X = rng.normal(size=(50, 50))
+radius = np.abs(np.linalg.eigvals(A)).max()
+
+def backprop(W, tanh):
+    h, states = np.zeros(50), []
+    for x in X:
+        h = np.tanh(W @ h + x)
+        states.append(h)
+    g, lengths = g0, [1.0]
+    for h in reversed(states):
+        g = W.T @ ((1 - h ** 2) * g) if tanh else W.T @ g
+        lengths.append(np.linalg.norm(g))
+    return lengths
+
+cases = {
+    "Linear, radius 0.9": (0.9, False),
+    "Linear, radius 1.0": (1.0, False),
+    "Linear, radius 1.1": (1.1, False),
+    "Tanh, radius 1.1": (1.1, True)
+}
+norms = pd.DataFrame({name: backprop(r * A / radius, tanh) for name, (r, tanh) in cases.items()})
+norms.index.name = "steps_back"
+
+fig, ax = plt.subplots()
+for name in norms:
+    ax.plot(norms.index, norms[name], label=name)
+ax.set_yscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+On a log scale exponential change becomes a straight line, and the slope of each linear network's line is set by its spectral radius. The tanh line dives below all of them within a few steps.
+
+### Exercise 12
+
+Finish the plot. Mark a length of 1 with a dashed line. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark a length of 1 with a dashed line. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: unfolding-and-long-term-dependencies-12-answer
+#| fig-alt: "Finished line plot of gradient length on a log scale against steps back through time from 0 to 50, for linear recurrent networks with spectral radius 0.9, 1.0, and 1.1 and a tanh network with radius 1.1, showing that the linear gradient shrinks below 1 or grows past it according to the spectral radius, and the tanh gradient vanishes fastest of all."
+#| echo: true
+rng = np.random.default_rng(1)
+A = rng.normal(size=(50, 50))
+g0 = rng.normal(size=50)
+g0 = g0 / np.linalg.norm(g0)
+X = rng.normal(size=(50, 50))
+radius = np.abs(np.linalg.eigvals(A)).max()
+
+def backprop(W, tanh):
+    h, states = np.zeros(50), []
+    for x in X:
+        h = np.tanh(W @ h + x)
+        states.append(h)
+    g, lengths = g0, [1.0]
+    for h in reversed(states):
+        g = W.T @ ((1 - h ** 2) * g) if tanh else W.T @ g
+        lengths.append(np.linalg.norm(g))
+    return lengths
+
+cases = {
+    "Linear, radius 0.9": (0.9, False),
+    "Linear, radius 1.0": (1.0, False),
+    "Linear, radius 1.1": (1.1, False),
+    "Tanh, radius 1.1": (1.1, True)
+}
+norms = pd.DataFrame({name: backprop(r * A / radius, tanh) for name, (r, tanh) in cases.items()})
+norms.index.name = "steps_back"
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name in norms:
+    ax.plot(norms.index, norms[name], linewidth=2, label=name)
+ax.axhline(1, color="#888888", linestyle="--", linewidth=1)
+ax.set_yscale("log")
+fig.suptitle("Gradient Length by Steps Back Through a Recurrent Network", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Linear gradients shrink or grow with the spectral radius, and tanh makes them vanish", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Steps back through time")
+ax.set_ylabel("Length of the gradient (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="lower left")
+fig.text(0.01, 0.01, "Source: simulated 50-unit recurrent networks, standard normal weights and inputs, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The chapter's account of why plain recurrent networks struggle is all here: a signal from 50 steps back arrives either vanishingly faint or overwhelmingly loud. Its authors report that with plain stochastic gradient descent, training on dependencies only 10 or 20 steps long already succeeds almost never.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how long the gradient is after being sent back from 0 to 50 steps through four recurrent networks, on a log scale. For the linear networks it shrinks when the spectral radius is 0.9, stays level at 1.0, and grows at 1.1, while the tanh network's gradient shrinks fastest of all.
+
+###
+
+A *leaky unit* keeps a running average whose weight on its own past value is close to 1, which gives the gradient a path through time where it neither vanishes nor explodes. The LSTM, in the next section, builds its memory from units like this.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add vanishing and exploding gradients
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: unfolding-and-long-term-dependencies-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add vanishing and exploding gradients In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+recurrent-networks $ git log --oneline -3
+7c3e2a9 Add vanishing and exploding gradients
+4f1b8d0 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Recurrent networks come in many shapes: one output per step, one output after the whole sequence, or a *bidirectional* pair that reads the sequence both forward and backward. An *encoder-decoder* pair reads a whole input sequence into a summary and then writes an output sequence of a different length, as in machine translation.
+
+## Recurrent networks and the LSTM
+
+A *gated* recurrent network learns, at every step, how much of its memory to keep and how much new input to let in. This section trains a plain recurrent network and a long short-term memory network to recall a number that appeared a given number of steps earlier.
+
+### Exercise 1
+
+Start a new chunk with a function that makes the memory task below, as **PyTorch** tensors, and use it to make the training and then the test sequences. Show the training tensor's shape, and the first training sequence's lag and target. Render.
+
+```default
+seed: 1
+each sequence: 25 steps, 2 inputs per step
+input 1: uniform between -1 and 1 at every step
+input 2: 1 at the marked step, 0 at every other step
+lag: steps from the marked step to the last step, uniform from 1 to 24
+target: input 1 at the marked step
+sizes: 512 training sequences, then 4,800 test sequences
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk with a function that makes the memory task below, as PyTorch tensors, and use it to make the training and then the test sequences. Show the training tensor's shape, and the first training sequence's lag and target. Render. seed: 1 each sequence: 25 steps, 2 inputs per step input 1: uniform between -1 and 1 at every step input 2: 1 at the marked step, 0 at every other step lag: steps from the marked step to the last step, uniform from 1 to 24 target: input 1 at the marked step sizes: 512 training sequences, then 4,800 test sequences In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-1-answer
+#| echo: true
+def make_data(n, rng):
+    lag = rng.integers(1, 25, size=n)
+    X = np.zeros((n, 25, 2), dtype=np.float32)
+    X[:, :, 0] = rng.uniform(-1, 1, size=(n, 25))
+    X[np.arange(n), 24 - lag, 1] = 1
+    y = X[np.arange(n), 24 - lag, 0]
+    return torch.tensor(X), torch.tensor(y), lag
+
+rng = np.random.default_rng(1)
+X_train, y_train, lag_train = make_data(512, rng)
+X_test, y_test, lag_test = make_data(4800, rng)
+print(X_train.shape, lag_train[0], round(y_train[0].item(), 4))
+```
+
+###
+
+The network sees one step at a time and must store the marked number, 0.5067 for the first sequence, while 12 more numbers of the same size stream in after it. The task has the shape the chapter uses to test long-term memory: the information arrives early and the answer is asked for late.
+
+### Exercise 2
+
+Change the code to show the share of test targets that guessing 0 every time would get within 0.1 of the truth. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the share of test targets that guessing 0 every time would get within 0.1 of the truth. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-2-answer
+#| echo: true
+def make_data(n, rng):
+    lag = rng.integers(1, 25, size=n)
+    X = np.zeros((n, 25, 2), dtype=np.float32)
+    X[:, :, 0] = rng.uniform(-1, 1, size=(n, 25))
+    X[np.arange(n), 24 - lag, 1] = 1
+    y = X[np.arange(n), 24 - lag, 0]
+    return torch.tensor(X), torch.tensor(y), lag
+
+rng = np.random.default_rng(1)
+X_train, y_train, lag_train = make_data(512, rng)
+X_test, y_test, lag_test = make_data(4800, rng)
+print(np.mean(np.abs(y_test.numpy()) < 0.1))
+```
+
+###
+
+Counting a recall as correct when it lands within 0.1 of the target, a network that has learned nothing and always answers 0 is right about 10% of the time. The targets are spread evenly from -1 to 1, so 0.1 on either side of 0 covers a tenth of the range.
+
+### Exercise 3
+
+Change the code to build, with seed 1, two models that pass their last hidden state to one linear output: one with a plain recurrent layer of 24 tanh units, one with an LSTM layer of 24 cells. Count their parameters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-3
+#| echo: false
+learnr2::question(
+  "Change the code to build, with seed 1, two models that pass their last hidden state to one linear output: one with a plain recurrent layer of 24 tanh units, one with an LSTM layer of 24 cells. Count their parameters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-3-answer
+#| echo: true
+class Recall(nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.recurrent = layer(2, 24, batch_first=True)
+        self.out = nn.Linear(24, 1)
+
+    def forward(self, X):
+        states, _ = self.recurrent(X)
+        return self.out(states[:, -1]).squeeze(1)
+
+for layer in (nn.RNN, nn.LSTM):
+    torch.manual_seed(1)
+    model = Recall(layer)
+    print(layer.__name__, sum(p.numel() for p in model.parameters()))
+```
+
+###
+
+The LSTM has about four times the parameters, 2,713 against 697, because each cell computes a candidate value and three *gates*, each with its own input weights, recurrent weights, and biases. A gate is a sigmoid unit between 0 and 1 that multiplies a flow of information, letting all of it through at 1 and none of it at 0.
+
+### Exercise 4
+
+Change the code to add 1 to the bias of the LSTM's forget gates, the second quarter of its recurrent bias, inside a function that builds either model with seed 1. Show the average starting value of the forget gates before and after. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-4
+#| echo: false
+learnr2::question(
+  "Change the code to add 1 to the bias of the LSTM's forget gates, the second quarter of its recurrent bias, inside a function that builds either model with seed 1. Show the average starting value of the forget gates before and after. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-4-answer
+#| echo: true
+class Recall(nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.recurrent = layer(2, 24, batch_first=True)
+        self.out = nn.Linear(24, 1)
+
+    def forward(self, X):
+        states, _ = self.recurrent(X)
+        return self.out(states[:, -1]).squeeze(1)
+
+def make_model(layer):
+    torch.manual_seed(1)
+    model = Recall(layer)
+    if layer is nn.LSTM:
+        with torch.no_grad():
+            model.recurrent.bias_hh_l0[24:48] += 1
+    return model
+
+lstm = make_model(nn.LSTM)
+bias = lstm.recurrent.bias_ih_l0[24:48] + lstm.recurrent.bias_hh_l0[24:48]
+print(round(torch.sigmoid(bias - 1).mean().item(), 2), round(torch.sigmoid(bias).mean().item(), 2))
+```
+
+###
+
+Each cell's *forget gate* sets the weight on its own previous state, and the extra 1 raises its starting value from about 0.49 to about 0.72, so the cells begin by keeping most of what they hold. The chapter reports that this one change puts the LSTM level with the best of the many variants that researchers have tried.
+
+### Exercise 5
+
+Change the code to measure, for each untrained model, how much its output moves when the marked number changes: the size of the gradient of the output with respect to that input, averaged over test sequences with lags of 1, 6, 12, and 24. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-5
+#| echo: false
+learnr2::question(
+  "Change the code to measure, for each untrained model, how much its output moves when the marked number changes: the size of the gradient of the output with respect to that input, averaged over test sequences with lags of 1, 6, 12, and 24. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-5-answer
+#| echo: true
+def make_data(n, rng):
+    lag = rng.integers(1, 25, size=n)
+    X = np.zeros((n, 25, 2), dtype=np.float32)
+    X[:, :, 0] = rng.uniform(-1, 1, size=(n, 25))
+    X[np.arange(n), 24 - lag, 1] = 1
+    y = X[np.arange(n), 24 - lag, 0]
+    return torch.tensor(X), torch.tensor(y), lag
+
+rng = np.random.default_rng(1)
+X_train, y_train, lag_train = make_data(512, rng)
+X_test, y_test, lag_test = make_data(4800, rng)
+
+class Recall(nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.recurrent = layer(2, 24, batch_first=True)
+        self.out = nn.Linear(24, 1)
+
+    def forward(self, X):
+        states, _ = self.recurrent(X)
+        return self.out(states[:, -1]).squeeze(1)
+
+def make_model(layer):
+    torch.manual_seed(1)
+    model = Recall(layer)
+    if layer is nn.LSTM:
+        with torch.no_grad():
+            model.recurrent.bias_hh_l0[24:48] += 1
+    return model
+
+rows = []
+for layer in (nn.RNN, nn.LSTM):
+    model = make_model(layer)
+    X = X_test.clone().requires_grad_(True)
+    model(X).sum().backward()
+    gradient = X.grad[np.arange(len(X)), 24 - lag_test, 0].abs().numpy()
+    rows += [{"model": layer.__name__, "lag": lag, "gradient": gradient[lag_test == lag].mean()} for lag in (1, 6, 12, 24)]
+pd.DataFrame(rows).pivot(index="lag", columns="model", values="gradient")
+```
+
+###
+
+Before any training, the plain network's sensitivity to the marked number falls by a factor of about 20,000 between lags of 1 and 24, while the LSTM's falls by a factor of less than 20. This is the vanishing gradient of the first topic, seen in a real network.
+
+### Exercise 6
+
+Change the code to train each model for 300 full-batch steps of the Adam optimizer, with learning rate 0.01, the mean squared error, and gradients clipped to length 1. Show each final training loss and share of test recalls within 0.1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-6
+#| echo: false
+learnr2::question(
+  "Change the code to train each model for 300 full-batch steps of the Adam optimizer, with learning rate 0.01, the mean squared error, and gradients clipped to length 1. Show each final training loss and share of test recalls within 0.1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-6-answer
+#| echo: true
+def make_data(n, rng):
+    lag = rng.integers(1, 25, size=n)
+    X = np.zeros((n, 25, 2), dtype=np.float32)
+    X[:, :, 0] = rng.uniform(-1, 1, size=(n, 25))
+    X[np.arange(n), 24 - lag, 1] = 1
+    y = X[np.arange(n), 24 - lag, 0]
+    return torch.tensor(X), torch.tensor(y), lag
+
+rng = np.random.default_rng(1)
+X_train, y_train, lag_train = make_data(512, rng)
+X_test, y_test, lag_test = make_data(4800, rng)
+
+class Recall(nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.recurrent = layer(2, 24, batch_first=True)
+        self.out = nn.Linear(24, 1)
+
+    def forward(self, X):
+        states, _ = self.recurrent(X)
+        return self.out(states[:, -1]).squeeze(1)
+
+def make_model(layer):
+    torch.manual_seed(1)
+    model = Recall(layer)
+    if layer is nn.LSTM:
+        with torch.no_grad():
+            model.recurrent.bias_hh_l0[24:48] += 1
+    return model
+
+def train(layer):
+    model = make_model(layer)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(300):
+        optimizer.zero_grad()
+        loss = nn.functional.mse_loss(model(X_train), y_train)
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+    return model, loss.item()
+
+rows = []
+for layer in (nn.RNN, nn.LSTM):
+    model, loss = train(layer)
+    with torch.no_grad():
+        correct = (model(X_test) - y_test).abs() < 0.1
+    rows.append({"model": layer.__name__, "training_loss": round(loss, 4), "test_share": round(correct.float().mean().item(), 3)})
+pd.DataFrame(rows)
+```
+
+###
+
+The LSTM recalls about 99% of the test numbers to within 0.1, while the plain network manages about a third, better than guessing 0 but far from the LSTM. Training a network with **PyTorch** can give slightly different numbers on different computers, so expect results close to ours rather than identical.
+
+### Exercise 7
+
+Change the code to make `results`, each model's share of test recalls within 0.1 at every lag from 1 to 24, and plot both shares against the lag. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-7
+#| echo: false
+learnr2::question(
+  "Change the code to make results, each model's share of test recalls within 0.1 at every lag from 1 to 24, and plot both shares against the lag. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-7-answer
+#| fig-alt: "Line plot of the share of test recalls within 0.1 against lag from 1 to 24, with the LSTM line near 1 at every lag and the RNN line jagged between about 0.15 and 0.5."
+#| echo: true
+def make_data(n, rng):
+    lag = rng.integers(1, 25, size=n)
+    X = np.zeros((n, 25, 2), dtype=np.float32)
+    X[:, :, 0] = rng.uniform(-1, 1, size=(n, 25))
+    X[np.arange(n), 24 - lag, 1] = 1
+    y = X[np.arange(n), 24 - lag, 0]
+    return torch.tensor(X), torch.tensor(y), lag
+
+rng = np.random.default_rng(1)
+X_train, y_train, lag_train = make_data(512, rng)
+X_test, y_test, lag_test = make_data(4800, rng)
+
+class Recall(nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.recurrent = layer(2, 24, batch_first=True)
+        self.out = nn.Linear(24, 1)
+
+    def forward(self, X):
+        states, _ = self.recurrent(X)
+        return self.out(states[:, -1]).squeeze(1)
+
+def make_model(layer):
+    torch.manual_seed(1)
+    model = Recall(layer)
+    if layer is nn.LSTM:
+        with torch.no_grad():
+            model.recurrent.bias_hh_l0[24:48] += 1
+    return model
+
+def train(layer):
+    model = make_model(layer)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(300):
+        optimizer.zero_grad()
+        loss = nn.functional.mse_loss(model(X_train), y_train)
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+    return model, loss.item()
+
+shares = {}
+for layer in (nn.RNN, nn.LSTM):
+    model, _ = train(layer)
+    with torch.no_grad():
+        correct = ((model(X_test) - y_test).abs() < 0.1).numpy()
+    shares[layer.__name__] = pd.Series(correct).groupby(lag_test).mean()
+results = pd.DataFrame(shares)
+results.index.name = "lag"
+
+fig, ax = plt.subplots()
+ax.plot(results.index, results["RNN"], marker="o", label="RNN")
+ax.plot(results.index, results["LSTM"], marker="o", label="LSTM")
+ax.legend()
+plt.show()
+```
+
+###
+
+The LSTM's line runs along the top at every lag, while the plain network's line wanders between about 15% and 50% with no lag at which it does well. Each point rests on about 200 test sequences, which is why the plain network's line is so jagged.
+
+### Exercise 8
+
+Finish the plot. Show the shares as percentages, and mark the 10% that guessing 0 would get. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-8
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the shares as percentages, and mark the 10% that guessing 0 would get. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: recurrent-networks-and-the-lstm-8-answer
+#| fig-alt: "Finished line plot of the share of test recalls within 0.1 against lag from 1 to 24 steps, for an LSTM and a plain recurrent network of 24 units, showing the LSTM recalling nearly every number at every lag while the plain network stays around a third, above the 10 percent of always guessing 0."
+#| echo: true
+def make_data(n, rng):
+    lag = rng.integers(1, 25, size=n)
+    X = np.zeros((n, 25, 2), dtype=np.float32)
+    X[:, :, 0] = rng.uniform(-1, 1, size=(n, 25))
+    X[np.arange(n), 24 - lag, 1] = 1
+    y = X[np.arange(n), 24 - lag, 0]
+    return torch.tensor(X), torch.tensor(y), lag
+
+rng = np.random.default_rng(1)
+X_train, y_train, lag_train = make_data(512, rng)
+X_test, y_test, lag_test = make_data(4800, rng)
+
+class Recall(nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.recurrent = layer(2, 24, batch_first=True)
+        self.out = nn.Linear(24, 1)
+
+    def forward(self, X):
+        states, _ = self.recurrent(X)
+        return self.out(states[:, -1]).squeeze(1)
+
+def make_model(layer):
+    torch.manual_seed(1)
+    model = Recall(layer)
+    if layer is nn.LSTM:
+        with torch.no_grad():
+            model.recurrent.bias_hh_l0[24:48] += 1
+    return model
+
+def train(layer):
+    model = make_model(layer)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    for _ in range(300):
+        optimizer.zero_grad()
+        loss = nn.functional.mse_loss(model(X_train), y_train)
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+    return model, loss.item()
+
+shares = {}
+for layer in (nn.RNN, nn.LSTM):
+    model, _ = train(layer)
+    with torch.no_grad():
+        correct = ((model(X_test) - y_test).abs() < 0.1).numpy()
+    shares[layer.__name__] = pd.Series(correct).groupby(lag_test).mean()
+results = pd.DataFrame(shares)
+results.index.name = "lag"
+
+from matplotlib.ticker import PercentFormatter
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(results.index, results["LSTM"], marker="o", linewidth=2, label="LSTM, 24 cells")
+ax.plot(results.index, results["RNN"], marker="o", linewidth=2, label="Plain recurrent network, 24 units")
+ax.axhline(0.1, color="#888888", linestyle="--", linewidth=1)
+ax.text(24, 0.12, "Always guessing 0", fontsize=9, color="#555555", ha="right")
+ax.set_ylim(0, 1.2)
+ax.set_yticks(np.arange(0, 1.01, 0.2))
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Share of Numbers Recalled Within 0.1, by Lag", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("The LSTM recalls nearly every number at every lag, the plain network about a third", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Lag between the marked number and the end of the sequence (steps)")
+ax.set_ylabel("Test recalls within 0.1")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="upper center", ncol=2)
+fig.text(0.01, 0.01, "Source: simulated memory task, 512 training and 4,800 test sequences of 25 steps, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The LSTM's cell state has a self-loop whose weight, the forget gate, is set at every step by the network itself, and an input gate decides when to write into it. That lets it open the gate at the marked step and close it afterward, which a plain tanh unit, adding every new input into its state, cannot do as easily.
+
+### Exercise 9
+
+Describe what this graphic shows.
+
+```{r}
+#| label: recurrent-networks-and-the-lstm-9
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the share of test numbers that each network recalls to within 0.1, for every lag from 1 to 24 steps. The LSTM recalls nearly all of them at every lag, while the plain recurrent network recalls only about a third, a little above the 10% that guessing 0 would get.
+
+###
+
+The *gated recurrent unit*, or GRU, is a simpler gated network in which one gate both forgets and updates the state, and studies of many variants found none that clearly beat both it and the LSTM. Networks with an explicit memory, such as the neural Turing machine, go further and learn to read and write a bank of memory cells.
+
+## Summary
+
+This tutorial covered [Chapter 10: Sequence Modeling: Recurrent and Recursive Nets](https://www.deeplearningbook.org/contents/rnn.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, and **PyTorch** to multiply a state by the same matrix again and again, watch gradients vanish and explode, clip them, and train a recurrent network and an LSTM to remember a number across a gap.
+
+For more on recurrent networks, the chapter recommends Alex Graves's book [*Supervised Sequence Labelling with Recurrent Neural Networks*](https://www.cs.toronto.edu/~graves/preprint.pdf). For the code, see the [PyTorch recurrent layers reference](https://docs.pytorch.org/docs/stable/nn.html#recurrent-layers).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `recurrent-networks` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your recurrent-networks repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/recurrent-networks/blob/main/work.qmd
+```
+
+###
+
+A *recursive* network generalizes the recurrent chain to a tree, which cuts the number of steps between distant inputs from the length of the sequence to about its logarithm. The chapter suggests always spelling its name out, so that no one mistakes it for a recurrent network.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/recurrent-networks/work.html
+```
+
+###
+
+Recurrent networks were the last major tool in the book's deep learning toolbox. Chapter 11 turns to the practical side: how to choose among these tools and how to tell whether a system is working.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "recurrent-networks")
+```

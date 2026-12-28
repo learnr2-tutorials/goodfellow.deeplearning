@@ -1,0 +1,1153 @@
+---
+title: "Practical Methodology"
+subtitle: "Precision, recall, the F-score, coverage when a model may decline to decide, learning curves, and grid search against random search for hyperparameters."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 11
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer, load_digits
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
+from sklearn import metrics
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 11: Practical Methodology](https://www.deeplearningbook.org/contents/guidelines.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to measure a tumor classifier by precision, recall, and coverage, to judge whether more data would help, and to tune a support vector machine by grid search and by random search. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `practical-methodology`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Practical Methodology"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named practical-methodology. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Practical Methodology\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+The chapter's advice is a process: choose an error metric and a target for it, build a working system end to end as soon as possible, measure where it falls short, and then change one thing at a time. Its authors add that a common method applied carefully usually beats an obscure one applied carelessly.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `load_breast_cancer` and `load_digits` from `sklearn.datasets`, `train_test_split` from `sklearn.model_selection`, `make_pipeline` from `sklearn.pipeline`, `StandardScaler` from `sklearn.preprocessing`, `LogisticRegression` from `sklearn.linear_model`, `SVC` from `sklearn.svm`, and `metrics` from `sklearn`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, load_breast_cancer and load_digits from sklearn.datasets, train_test_split from sklearn.model_selection, make_pipeline from sklearn.pipeline, StandardScaler from sklearn.preprocessing, LogisticRegression from sklearn.linear_model, SVC from sklearn.svm, and metrics from sklearn. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer, load_digits
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
+from sklearn import metrics
+```
+
+###
+
+**scikit-learn** fits both of this tutorial's models in a fraction of a second, which matters here because tuning means fitting a model many times. The chapter's methods apply unchanged to deep networks, where each fit can take hours and every wasted trial costs far more.
+
+## Performance metrics
+
+A performance metric says what a system is for, and the right one is often not plain accuracy. This section measures a classifier of breast tumors by precision, recall, and the F-score, then lets it decline to decide when it is unsure.
+
+### Exercise 1
+
+Add a chunk that loads the **scikit-learn** breast cancer data as features `X` and a target `y` that is 1 for a malignant tumor and 0 for a benign one. Show the shape of `X` and the count of each kind. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that loads the scikit-learn breast cancer data as features X and a target y that is 1 for a malignant tumor and 0 for a benign one. Show the shape of X and the count of each kind. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-1-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+print(X.shape, data.target_names)
+pd.Series(y).value_counts()
+```
+
+###
+
+Each of the 569 rows describes the cell nuclei in an image of a breast mass by 30 measurements, and 212 of the tumors are malignant. The data store benign as 1, so the code flips them to make 1 the event to detect, as the chapter's medical examples do.
+
+### Exercise 2
+
+Change the code to split the data into 75% training and 25% test tumors, stratified by the target, with seed 1. Show the size of each part and its share of malignant tumors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-2
+#| echo: false
+learnr2::question(
+  "Change the code to split the data into 75% training and 25% test tumors, stratified by the target, with seed 1. Show the size of each part and its share of malignant tumors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-2-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+print(len(y_train), round(y_train.mean(), 4))
+print(len(y_test), round(y_test.mean(), 4))
+```
+
+###
+
+Stratifying keeps the share of malignant tumors at about 37% in both parts, so the 143 test tumors look like the 426 that train the model. Every number in this section comes from the test tumors, which the model never sees while it is fitted.
+
+### Exercise 3
+
+Change the code to score a classifier that calls every test tumor benign. Show its accuracy and its recall, the share of malignant tumors it finds. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-3
+#| echo: false
+learnr2::question(
+  "Change the code to score a classifier that calls every test tumor benign. Show its accuracy and its recall, the share of malignant tumors it finds. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-3-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+always_benign = np.zeros_like(y_test)
+print(round(metrics.accuracy_score(y_test, always_benign), 4))
+print(metrics.recall_score(y_test, always_benign))
+```
+
+###
+
+A rule that finds no cancer at all is right about 62.94% of the time, because most tumors are benign. The chapter's example is starker: for a disease that one person in a million has, calling everyone healthy is 99.9999% accurate and useless, so accuracy alone cannot judge a detector.
+
+### Exercise 4
+
+Change the code to fit `model`, a logistic regression on standardized features, to the training tumors. Make `p`, its probability that each test tumor is malignant, and show the test accuracy and a table of true against predicted classes at a cutoff of 0.5. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-4
+#| echo: false
+learnr2::question(
+  "Change the code to fit model, a logistic regression on standardized features, to the training tumors. Make p, its probability that each test tumor is malignant, and show the test accuracy and a table of true against predicted classes at a cutoff of 0.5. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-4-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+p = model.predict_proba(X_test)[:, 1]
+predicted = (p >= 0.5).astype(int)
+print(round(metrics.accuracy_score(y_test, predicted), 4))
+pd.crosstab(y_test, predicted, rownames=["true"], colnames=["predicted"])
+```
+
+###
+
+The model is right about 96.50% of the time, missing 4 malignant tumors and raising 1 false alarm. Those two kinds of mistake cost very different amounts, and a single accuracy number treats them as the same.
+
+### Exercise 5
+
+Change the code to show the precision, the recall, and the F-score of the model's calls at the 0.5 cutoff. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-5
+#| echo: false
+learnr2::question(
+  "Change the code to show the precision, the recall, and the F-score of the model's calls at the 0.5 cutoff. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-5-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+p = model.predict_proba(X_test)[:, 1]
+predicted = (p >= 0.5).astype(int)
+pd.DataFrame({
+    "precision": [round(metrics.precision_score(y_test, predicted), 4)],
+    "recall": [round(metrics.recall_score(y_test, predicted), 4)],
+    "f_score": [round(metrics.f1_score(y_test, predicted), 4)]
+})
+```
+
+###
+
+*Precision* is the share of the model's alarms that are real, 0.98 here, and *recall* is the share of real cases that raise an alarm, 0.9245 here. The *F-score*, 2pr / (p + r), combines the two into one number, 0.9515, which is high only when both are.
+
+### Exercise 6
+
+Change the code to show precision and recall when the model raises an alarm at cutoffs of 0.1, 0.3, 0.5, 0.7, and 0.9. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-6
+#| echo: false
+learnr2::question(
+  "Change the code to show precision and recall when the model raises an alarm at cutoffs of 0.1, 0.3, 0.5, 0.7, and 0.9. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-6-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+p = model.predict_proba(X_test)[:, 1]
+pd.DataFrame([
+    {
+        "cutoff": cutoff,
+        "precision": round(metrics.precision_score(y_test, (p >= cutoff).astype(int)), 4),
+        "recall": round(metrics.recall_score(y_test, (p >= cutoff).astype(int)), 4)
+    }
+    for cutoff in (0.1, 0.3, 0.5, 0.7, 0.9)
+])
+```
+
+###
+
+Raising the cutoff trades recall for precision: at 0.1 the model finds 96% of malignant tumors with 89% of its alarms real, and at 0.9 every alarm is real but it finds only 83%. A *precision-recall curve* plots this trade across every cutoff at once.
+
+### Exercise 7
+
+Change the code to show the area under the model's precision-recall curve on the test tumors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-7
+#| echo: false
+learnr2::question(
+  "Change the code to show the area under the model's precision-recall curve on the test tumors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-7-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+p = model.predict_proba(X_test)[:, 1]
+round(metrics.average_precision_score(y_test, p), 4)
+```
+
+###
+
+An area of 0.9951, against 1 for a perfect detector, summarizes the whole curve in one number, as the F-score summarizes one point on it. Which point to use in practice is not a statistical question: a cancer screen should favor recall, because a missed tumor costs far more than a second look.
+
+### Exercise 8
+
+In your own words, what is the difference between precision and recall?
+
+```{r}
+#| label: performance-metrics-8
+#| echo: false
+learnr2::question(
+  "In your own words, what is the difference between precision and recall?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Precision is the share of the cases a model flags that really are positive, so it measures how trustworthy an alarm is. Recall is the share of the real positive cases that the model flags, so it measures how many cases it finds.
+
+###
+
+A detector that never raises an alarm has no false alarms but zero recall, and one that always raises an alarm finds every case while only as many of its alarms are real as the event is common. Reporting both numbers stops either trick from looking good.
+
+### Exercise 9
+
+Change the code to let the model decline a tumor when its confidence, the larger of p and 1 - p, is below c. For c of 0.5, 0.7, 0.9, 0.95, and 0.99, show the share of tumors decided and the accuracy on them. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: performance-metrics-9
+#| echo: false
+learnr2::question(
+  "Change the code to let the model decline a tumor when its confidence, the larger of p and 1 - p, is below c. For c of 0.5, 0.7, 0.9, 0.95, and 0.99, show the share of tumors decided and the accuracy on them. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-9-answer
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+p = model.predict_proba(X_test)[:, 1]
+predicted = (p >= 0.5).astype(int)
+confidence = np.maximum(p, 1 - p)
+pd.DataFrame([
+    {
+        "c": c,
+        "coverage": round(np.mean(confidence >= c), 4),
+        "accuracy": round(np.mean(predicted[confidence >= c] == y_test[confidence >= c]), 4)
+    }
+    for c in (0.5, 0.7, 0.9, 0.95, 0.99)
+])
+```
+
+###
+
+Declining the least confident 5% of tumors, at c = 0.7, lifts accuracy from 96.50% to 98.53%, and at c = 0.95 the model decides 87.41% of tumors without a single mistake. When a person can take over the hard cases, *coverage* joins accuracy as a metric, since declining everything is always perfectly accurate.
+
+### Exercise 10
+
+Change the code to sort the test tumors from most to least confident and make `curve`, the accuracy on the k most confident tumors against the coverage k / 143, for every k. Plot accuracy against coverage. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: performance-metrics-10
+#| echo: false
+learnr2::question(
+  "Change the code to sort the test tumors from most to least confident and make curve, the accuracy on the k most confident tumors against the coverage k / 143, for every k. Plot accuracy against coverage. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-10-answer
+#| fig-alt: "Line plot of accuracy against coverage from 0 to 1 for the test tumors, flat at 1 until coverage is well above 0.8 and then stepping down to about 0.965 at full coverage."
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+p = model.predict_proba(X_test)[:, 1]
+predicted = (p >= 0.5).astype(int)
+confidence = np.maximum(p, 1 - p)
+order = np.argsort(-confidence)
+correct = (predicted == y_test)[order]
+curve = pd.DataFrame({
+    "coverage": np.arange(1, len(y_test) + 1) / len(y_test),
+    "accuracy": np.cumsum(correct) / np.arange(1, len(y_test) + 1)
+})
+
+fig, ax = plt.subplots()
+ax.plot(curve["coverage"], curve["accuracy"])
+plt.show()
+```
+
+###
+
+The line stays at perfect accuracy until the model decides most of the tumors, then steps down as the least confident ones are added. Each step is one more mistake among the hardest cases, which is where a person's judgment is worth the most.
+
+### Exercise 11
+
+Finish the plot. Show both axes as percentages, and mark the chapter's Street View target of 98% accuracy at 95% coverage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: performance-metrics-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show both axes as percentages, and mark the chapter's Street View target of 98% accuracy at 95% coverage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: performance-metrics-11-answer
+#| fig-alt: "Finished line plot of accuracy against coverage from 50 to 100 percent for 143 test tumors, with a star at 95 percent coverage and 98 percent accuracy marking the Street View target, showing the classifier perfect up to about 89 percent coverage, still above 98 percent accuracy at 95 percent coverage, and 96.5 percent accurate when it decides every tumor."
+#| echo: true
+data = load_breast_cancer()
+X = data.data
+y = (data.target == 0).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, stratify=y, random_state=1)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+p = model.predict_proba(X_test)[:, 1]
+predicted = (p >= 0.5).astype(int)
+confidence = np.maximum(p, 1 - p)
+order = np.argsort(-confidence)
+correct = (predicted == y_test)[order]
+curve = pd.DataFrame({
+    "coverage": np.arange(1, len(y_test) + 1) / len(y_test),
+    "accuracy": np.cumsum(correct) / np.arange(1, len(y_test) + 1)
+})
+
+from matplotlib.ticker import PercentFormatter
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(curve["coverage"], curve["accuracy"], linewidth=2)
+ax.plot(0.95, 0.98, marker="*", markersize=14, color="#c0392b")
+ax.annotate("Street View target:\n98% accuracy, 95% coverage", (0.95, 0.98), xytext=(0.62, 0.975), color="#c0392b",
+            arrowprops={"arrowstyle": "-", "color": "#c0392b"})
+ax.set_xlim(0.5, 1.01)
+ax.xaxis.set_major_formatter(PercentFormatter(1))
+ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=1))
+fig.suptitle("Accuracy by Coverage for a Breast Tumor Classifier", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Declining the least confident 5% of tumors lifts accuracy above the 98% target", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Coverage (share of test tumors the model decides)")
+ax.set_ylabel("Accuracy on the tumors decided")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: scikit-learn breast cancer data, 143 test tumors; logistic regression fitted to 426, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The chapter's running example is Google's system for reading house numbers in Street View photos, whose goal was human-level accuracy, 98%, while still deciding 95% of images. The team held accuracy fixed and treated coverage as the number to push up.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: performance-metrics-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the classifier's accuracy on the tumors it decides against the share of test tumors it decides, as it declines the least confident ones first. It is perfect up to about 89% coverage, still above the 98% target at 95% coverage, and 96.5% accurate when it decides every tumor.
+
+###
+
+The chapter also asks what error rate to aim for, and warns that the *Bayes error*, the error of the best possible model, is usually above zero. Inputs that do not fully determine the output, as 30 measurements may not fully determine a diagnosis, set that floor.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add precision, recall, and coverage
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: performance-metrics-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add precision, recall, and coverage In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+practical-methodology $ git log --oneline -3
+7c3e2a9 Add precision, recall, and coverage
+4f1b8d0 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+For a first system the chapter recommends a standard model for the data's shape: a fully connected network for fixed-length vectors, a convolutional network for images, and a gated recurrent network for sequences. If a few linear weights might solve the problem, it suggests starting with logistic regression, as this section did.
+
+## Selecting hyperparameters
+
+A hyperparameter is a setting fixed before training, such as how flexible a model is, and choosing it well can matter as much as choosing the model. This section asks whether more data would help a digit classifier, then compares two automatic ways of searching for its best settings.
+
+### Exercise 1
+
+Start a new chunk that loads the **scikit-learn** digits, scales the pixels to run from 0 to 1, and splits them, stratified with seed 1, into 500 training images, then 500 validation images and the rest for testing. Show the size of each part. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the scikit-learn digits, scales the pixels to run from 0 to 1, and splits them, stratified with seed 1, into 500 training images, then 500 validation images and the rest for testing. Show the size of each part. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-1-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+print(len(y_train), len(y_val), len(y_test))
+```
+
+###
+
+The *validation set* is the one used to compare settings, so the test set's 797 images can still give an honest score at the end. Choosing settings by their test score would make that score look better than the model really is.
+
+### Exercise 2
+
+Change the code to fit a support vector machine with its default settings to the training images. Show its error rate on the training images and on the validation images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit a support vector machine with its default settings to the training images. Show its error rate on the training images and on the validation images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-2-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+svm = SVC().fit(X_train, y_train)
+print(round(1 - svm.score(X_train, y_train), 3), round(1 - svm.score(X_val, y_val), 3))
+```
+
+###
+
+The training error, 0.6%, is acceptable, and the validation error, 2.0%, is higher. The chapter's first test is exactly this comparison: if the training error were poor, more data would not help, and the model itself would need to change.
+
+### Exercise 3
+
+Change the code to fit the same model to the first 31, 62, 125, 250, and 500 training images, doubling each time, and show the validation error for each size. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit the same model to the first 31, 62, 125, 250, and 500 training images, doubling each time, and show the validation error for each size. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-3-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+pd.DataFrame({
+    "training_images": [31, 62, 125, 250, 500],
+    "validation_error": [round(1 - SVC().fit(X_train[:n], y_train[:n]).score(X_val, y_val), 3) for n in (31, 62, 125, 250, 500)]
+})
+```
+
+###
+
+Each doubling of the training set cuts the validation error, from 50% with 31 images to 2.0% with 500, and the curve has not yet flattened, so more data would very likely help. The chapter advises growing the training set on a log scale like this, since adding a few percent more examples rarely changes anything.
+
+### Exercise 4
+
+Change the code to measure the validation error, using all 500 training images, for the model's kernel width setting gamma at 0.0001, 0.001, 0.01, 0.1, 1, and 10, with every other setting at its default. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-4
+#| echo: false
+learnr2::question(
+  "Change the code to measure the validation error, using all 500 training images, for the model's kernel width setting gamma at 0.0001, 0.001, 0.01, 0.1, 1, and 10, with every other setting at its default. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-4-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+pd.DataFrame({
+    "gamma": [0.0001, 0.001, 0.01, 0.1, 1, 10],
+    "validation_error": [round(1 - SVC(gamma=g).fit(X_train, y_train).score(X_val, y_val), 3) for g in (0.0001, 0.001, 0.01, 0.1, 1, 10)]
+})
+```
+
+###
+
+The error traces a U: over 70% when gamma is too small for the model to bend, 2.0% at 0.1, and 86.2% when gamma is so large that the model just memorizes each training image. The chapter describes this U for many hyperparameters, with *underfitting* on one side, *overfitting* on the other, and the best capacity in between.
+
+### Exercise 5
+
+Change the code to run a *grid search*: fit the model for every pair of the penalty C in 1, 31.6228, and 1000 and gamma in 0.0001, 0.01, and 1. Show the 3 best pairs by validation error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-5
+#| echo: false
+learnr2::question(
+  "Change the code to run a grid search: fit the model for every pair of the penalty C in 1, 31.6228, and 1000 and gamma in 0.0001, 0.01, and 1. Show the 3 best pairs by validation error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-5-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+
+def validation_error(C, gamma):
+    return 1 - SVC(C=C, gamma=gamma).fit(X_train, y_train).score(X_val, y_val)
+
+grid = pd.DataFrame([
+    {"C": C, "gamma": gamma, "error": validation_error(C, gamma)}
+    for C in (1, 31.6228, 1000) for gamma in (0.0001, 0.01, 1)
+])
+grid.sort_values("error").head(3).round({"error": 3})
+```
+
+###
+
+Nine fits tried only three values of gamma, and the best pairs reach a validation error of 2.6%. Grid search is simple, but its cost grows as the number of values per setting raised to the number of settings, so it is practical only for a few settings at a time.
+
+### Exercise 6
+
+Change the code to run a *random search* of 9 trials instead, with seed 1: draw each trial's C and gamma together, uniformly on a log scale, C between 1 and 1000 and gamma between 0.0001 and 1. Show the 3 best trials. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-6
+#| echo: false
+learnr2::question(
+  "Change the code to run a random search of 9 trials instead, with seed 1: draw each trial's C and gamma together, uniformly on a log scale, C between 1 and 1000 and gamma between 0.0001 and 1. Show the 3 best trials. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-6-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+
+def validation_error(C, gamma):
+    return 1 - SVC(C=C, gamma=gamma).fit(X_train, y_train).score(X_val, y_val)
+
+rng = np.random.default_rng(1)
+draws = 10 ** rng.uniform([0, -4], [3, 0], size=(9, 2))
+random_search = pd.DataFrame([
+    {"C": C, "gamma": gamma, "error": validation_error(C, gamma)}
+    for C, gamma in draws
+])
+random_search.sort_values("error").head(3).round(4)
+```
+
+###
+
+The same 9 fits tried 9 different values of gamma instead of 3, and the best reaches 1.2%. Drawing values from a log scale spreads the trials evenly across orders of magnitude, so a gamma of 0.001 is as likely as one of 0.1.
+
+### Exercise 7
+
+Change the code to refit the best pair from each search and show its error on the test images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-7
+#| echo: false
+learnr2::question(
+  "Change the code to refit the best pair from each search and show its error on the test images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-7-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+
+def validation_error(C, gamma):
+    return 1 - SVC(C=C, gamma=gamma).fit(X_train, y_train).score(X_val, y_val)
+
+rng = np.random.default_rng(1)
+draws = 10 ** rng.uniform([0, -4], [3, 0], size=(9, 2))
+searches = {
+    "grid": [(C, gamma) for C in (1, 31.6228, 1000) for gamma in (0.0001, 0.01, 1)],
+    "random": [tuple(d) for d in draws]
+}
+rows = []
+for name, pairs in searches.items():
+    C, gamma = min(pairs, key=lambda pair: validation_error(*pair))
+    test_error = 1 - SVC(C=C, gamma=gamma).fit(X_train, y_train).score(X_test, y_test)
+    rows.append({"search": name, "C": round(C, 2), "gamma": round(gamma, 4), "test_error": round(test_error, 4)})
+pd.DataFrame(rows)
+```
+
+###
+
+On 797 images that neither search ever saw, the random search's pick is still the better model, with a test error of about 1.8% against about 2.4% for the grid's. The validation errors were a little optimistic, as the best of several noisy scores always is.
+
+### Exercise 8
+
+Change the code to make `budgets`, the best validation error each search finds with 4, 9, 16, and 25 trials, set up as below. Render.
+
+```default
+grid: 2, 3, 4, and 5 values per setting, evenly spaced on a log scale over the same ranges
+random: 25 trials drawn as before with seed 1, scored after the first 4, 9, 16, and 25
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: selecting-hyperparameters-8
+#| echo: false
+learnr2::question(
+  "Change the code to make budgets, the best validation error each search finds with 4, 9, 16, and 25 trials, set up as below. Render. grid: 2, 3, 4, and 5 values per setting, evenly spaced on a log scale over the same ranges random: 25 trials drawn as before with seed 1, scored after the first 4, 9, 16, and 25 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-8-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+
+def validation_error(C, gamma):
+    return 1 - SVC(C=C, gamma=gamma).fit(X_train, y_train).score(X_val, y_val)
+
+rows = []
+for n in (2, 3, 4, 5):
+    errors = [validation_error(C, gamma) for C in np.logspace(0, 3, n) for gamma in np.logspace(-4, 0, n)]
+    rows.append({"search": "Grid", "trials": n * n, "best_error": min(errors)})
+rng = np.random.default_rng(1)
+draws = 10 ** rng.uniform([0, -4], [3, 0], size=(25, 2))
+running_best = np.minimum.accumulate([validation_error(C, gamma) for C, gamma in draws])
+rows += [{"search": "Random", "trials": k, "best_error": running_best[k - 1]} for k in (4, 9, 16, 25)]
+budgets = pd.DataFrame(rows)
+budgets.pivot(index="trials", columns="search", values="best_error")
+```
+
+###
+
+At every budget the random search finds the lower error, 1.2% after only 4 trials, while the grid's best is 1.4%, after 16. The 5 by 5 grid even does worse than the 4 by 4 one, because its points are spaced differently and miss the 4 by 4 grid's best value of gamma.
+
+### Exercise 9
+
+Change the code to plot the best validation error against the number of trials, with one line for each search. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: selecting-hyperparameters-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the best validation error against the number of trials, with one line for each search. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-9-answer
+#| fig-alt: "Line plot of best validation error against number of trials from 4 to 25, with the random search line below the grid search line at every budget."
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+
+def validation_error(C, gamma):
+    return 1 - SVC(C=C, gamma=gamma).fit(X_train, y_train).score(X_val, y_val)
+
+rows = []
+for n in (2, 3, 4, 5):
+    errors = [validation_error(C, gamma) for C in np.logspace(0, 3, n) for gamma in np.logspace(-4, 0, n)]
+    rows.append({"search": "Grid", "trials": n * n, "best_error": min(errors)})
+rng = np.random.default_rng(1)
+draws = 10 ** rng.uniform([0, -4], [3, 0], size=(25, 2))
+running_best = np.minimum.accumulate([validation_error(C, gamma) for C, gamma in draws])
+rows += [{"search": "Random", "trials": k, "best_error": running_best[k - 1]} for k in (4, 9, 16, 25)]
+budgets = pd.DataFrame(rows)
+
+fig, ax = plt.subplots()
+for name, group in budgets.groupby("search"):
+    ax.plot(group["trials"], group["best_error"], marker="o", label=name)
+ax.legend()
+plt.show()
+```
+
+###
+
+The random search's line sits below the grid's at every budget, and neither line falls steadily. A best-so-far error can only fall for the random search, which adds trials to the same list, but each grid is a new set of points.
+
+### Exercise 10
+
+Finish the plot. Show the error as a percentage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: selecting-hyperparameters-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the error as a percentage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: selecting-hyperparameters-10-answer
+#| fig-alt: "Finished line plot of the best validation error found against the number of trials, 4, 9, 16, and 25, for grid search and random search over a support vector machine's C and gamma, showing random search lower at every budget, reaching 1.2 percent after 4 trials while grid search does no better than 1.4 percent."
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X = X / 16
+X_train, X_rest, y_train, y_rest = train_test_split(X, y, train_size=500, stratify=y, random_state=1)
+X_val, X_test, y_val, y_test = train_test_split(X_rest, y_rest, train_size=500, stratify=y_rest, random_state=1)
+
+def validation_error(C, gamma):
+    return 1 - SVC(C=C, gamma=gamma).fit(X_train, y_train).score(X_val, y_val)
+
+rows = []
+for n in (2, 3, 4, 5):
+    errors = [validation_error(C, gamma) for C in np.logspace(0, 3, n) for gamma in np.logspace(-4, 0, n)]
+    rows.append({"search": "Grid", "trials": n * n, "best_error": min(errors)})
+rng = np.random.default_rng(1)
+draws = 10 ** rng.uniform([0, -4], [3, 0], size=(25, 2))
+running_best = np.minimum.accumulate([validation_error(C, gamma) for C, gamma in draws])
+rows += [{"search": "Random", "trials": k, "best_error": running_best[k - 1]} for k in (4, 9, 16, 25)]
+budgets = pd.DataFrame(rows)
+
+from matplotlib.ticker import PercentFormatter
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name, group in budgets.groupby("search"):
+    ax.plot(group["trials"], group["best_error"], marker="o", linewidth=2, label=f"{name} search")
+ax.set_xticks([4, 9, 16, 25])
+ax.set_ylim(0, 0.03)
+ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=1))
+fig.suptitle("Best Validation Error by Number of Trials", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Random search finds a better support vector machine than grid search at every budget", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Number of trials (models fitted)")
+ax.set_ylabel("Best validation error found")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: scikit-learn digits, 500 training and 500 validation images; C from 1 to 1,000, gamma from 0.0001 to 1, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The chapter's explanation is that random search never repeats a value: two grid trials that differ only in an unimportant setting are one experiment run twice, while two random trials test two different values of every setting. The more unimportant settings there are, the bigger random search's advantage.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: selecting-hyperparameters-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the lowest validation error that grid search and random search find with 4, 9, 16, and 25 trials when tuning a support vector machine on handwritten digits. Random search does better at every budget, reaching 1.2% after only 4 trials, while grid search does no better than 1.4%.
+
+###
+
+*Model-based* hyperparameter search goes a step further, fitting a model of the validation error to the trials so far and choosing the next trial where it looks most promising. The chapter judged such methods, as of 2016, not yet reliable enough to recommend over random search.
+
+## Summary
+
+This tutorial covered [Chapter 11: Practical Methodology](https://www.deeplearningbook.org/contents/guidelines.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, and **scikit-learn** to measure a tumor classifier by precision, recall, and coverage, to judge whether more data would help, and to tune a support vector machine by grid search and by random search.
+
+For more on random search, the chapter cites James Bergstra and Yoshua Bengio's paper [*Random Search for Hyper-Parameter Optimization*](https://www.jmlr.org/papers/v13/bergstra12a.html), free in the Journal of Machine Learning Research. For the code, see the [scikit-learn guide to tuning hyperparameters](https://scikit-learn.org/stable/modules/grid_search.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `practical-methodology` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your practical-methodology repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/practical-methodology/blob/main/work.qmd
+```
+
+###
+
+The chapter's debugging advice includes fitting a tiny dataset first, since even a small model should fit a handful of examples perfectly, and looking at the mistakes the model makes with the most confidence. In the Street View system those mistakes revealed images cropped too tightly, and widening the crop raised coverage by ten percentage points.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/practical-methodology/work.html
+```
+
+###
+
+The chapter closes Part II's toolbox with how to use it well. Chapter 12 turns to applications: vision, speech, language, and recommendation systems.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "practical-methodology")
+```
