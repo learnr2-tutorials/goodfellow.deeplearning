@@ -1,0 +1,1219 @@
+---
+title: "Autoencoders"
+subtitle: "Linear and nonlinear undercomplete autoencoders against principal components analysis, and an overcomplete denoising autoencoder, all trained on handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 14
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+from scipy.linalg import subspace_angles
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.model_selection import train_test_split
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 14: Autoencoders](https://www.deeplearningbook.org/contents/autoencoders.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[PyTorch](https://docs.pytorch.org/docs/stable/)**, **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to train autoencoders on handwritten digits, compare a linear autoencoder with principal components analysis, and teach an overcomplete autoencoder to remove noise. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `autoencoders`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Autoencoders"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named autoencoders. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Autoencoders\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+An *autoencoder* is a network trained to reproduce its input at its output. It has two parts, an encoder f that turns the input x into a code h, and a decoder g that turns the code back into a reconstruction r = g(h).
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `torch`, `nn` from `torch`, and `subspace_angles` from `scipy.linalg`. From `sklearn`, import `load_digits`, `PCA`, and `train_test_split`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, torch, nn from torch, and subspace_angles from scipy.linalg. From sklearn, import load_digits, PCA, and train_test_split. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+from scipy.linalg import subspace_angles
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.model_selection import train_test_split
+```
+
+###
+
+A network that learned to copy perfectly would be useless, so an autoencoder is built so that it cannot. Forced to choose what to keep, it tends to learn which features of the data matter.
+
+## Undercomplete autoencoders
+
+The simplest way to stop an autoencoder from copying is to give it a code with fewer numbers than the input. This section trains such autoencoders on the handwritten digits and compares them with principal components analysis.
+
+### Exercise 1
+
+Start a new chunk that loads the **scikit-learn** handwritten digits, with each pixel divided by 16, and splits them into training and test sets, holding out a quarter with random state 1. Make **PyTorch** tensors `x_train` and `x_test` of 32-bit floats, and show their shapes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the scikit-learn handwritten digits, with each pixel divided by 16, and splits them into training and test sets, holding out a quarter with random state 1. Make PyTorch tensors x_train and x_test of 32-bit floats, and show their shapes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-1-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+print(x_train.shape, x_test.shape)
+```
+
+###
+
+The 1,797 digits, 8 by 8 pixels each, stand in here for the much larger image collections the chapter has in mind, and the whole training set fits in a single batch. A **PyTorch** tensor is an array like a **NumPy** one that can also track the gradients needed for training.
+
+### Exercise 2
+
+Change the code to fit principal components analysis with 10 components to `X_train`. Rebuild the training and test images from their 10 component scores, and show the mean squared error per pixel for each set. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit principal components analysis with 10 components to X_train. Rebuild the training and test images from their 10 component scores, and show the mean squared error per pixel for each set. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-2-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+pca = PCA(n_components=10).fit(X_train)
+pd.Series({
+    "train": np.mean((X_train - pca.inverse_transform(pca.transform(X_train))) ** 2),
+    "test": np.mean((X_test - pca.inverse_transform(pca.transform(X_test))) ** 2)
+}).round(4)
+```
+
+###
+
+Principal components analysis is itself an encoder and a decoder: the encoder projects an image onto 10 directions, and the decoder adds those directions back up. Its test error, 0.0196 per pixel, is the best that any linear code of 10 numbers can do on the training images, and nearly that good on new ones.
+
+### Exercise 3
+
+Change the code to build, with seed 1, a linear autoencoder: a linear layer from 64 inputs to a 10-number code, followed by a linear layer back to 64 outputs. Show the model and its number of parameters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-3
+#| echo: false
+learnr2::question(
+  "Change the code to build, with seed 1, a linear autoencoder: a linear layer from 64 inputs to a 10-number code, followed by a linear layer back to 64 outputs. Show the model and its number of parameters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-3-answer
+#| echo: true
+torch.manual_seed(1)
+linear = nn.Sequential(nn.Linear(64, 10), nn.Linear(10, 64))
+print(linear)
+sum(p.numel() for p in linear.parameters())
+```
+
+###
+
+An autoencoder whose code is smaller than its input is called *undercomplete*, and this one must squeeze 64 pixels through 10 numbers. Its 1,354 parameters are two weight matrices of 640 entries each, plus 10 biases for the code and 64 for the output.
+
+### Exercise 4
+
+Change the code to train `linear` to reproduce `x_train`, minimizing the mean squared error with Adam, learning rate 0.05, for 500 full-batch steps. Show its final training and test error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-4
+#| echo: false
+learnr2::question(
+  "Change the code to train linear to reproduce x_train, minimizing the mean squared error with Adam, learning rate 0.05, for 500 full-batch steps. Show its final training and test error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-4-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+
+def train(model, lr, steps=500):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    history = []
+    for step in range(steps):
+        loss = ((model(x_train) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            history.append(((model(x_test) - x_test) ** 2).mean().item())
+    return loss.item(), history
+
+torch.manual_seed(1)
+linear = nn.Sequential(nn.Linear(64, 10), nn.Linear(10, 64))
+train_error, history = train(linear, lr=0.05)
+pd.Series({"train": train_error, "test": history[-1]}).round(4)
+```
+
+###
+
+After 500 steps the linear autoencoder's errors, about 0.0191 and 0.0195, match those of principal components analysis. The chapter states this as a result: a linear autoencoder trained with mean squared error learns the same subspace that principal components analysis finds.
+
+### Exercise 5
+
+Change the code to show the length of each of the 10 columns of the trained decoder's weight matrix, and the largest absolute dot product between two different columns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-5
+#| echo: false
+learnr2::question(
+  "Change the code to show the length of each of the 10 columns of the trained decoder's weight matrix, and the largest absolute dot product between two different columns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-5-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+
+def train(model, lr, steps=500):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    history = []
+    for step in range(steps):
+        loss = ((model(x_train) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            history.append(((model(x_test) - x_test) ** 2).mean().item())
+    return loss.item(), history
+
+torch.manual_seed(1)
+linear = nn.Sequential(nn.Linear(64, 10), nn.Linear(10, 64))
+train(linear, lr=0.05)
+D = linear[1].weight.detach().numpy()
+gram = D.T @ D
+print(np.linalg.norm(D, axis=0).round(2))
+round(float(np.abs(gram - np.diag(np.diag(gram))).max()), 2)
+```
+
+###
+
+The principal components are unit vectors at right angles to one another, but the decoder's columns have lengths well above 1 and are not at right angles. So the autoencoder has not learned the principal components themselves, only some other set of 10 directions.
+
+### Exercise 6
+
+Change the code to compare the subspace spanned by the decoder's 10 columns with the one spanned by the 10 principal components of `X_train`. Show the principal angles between the two subspaces, in degrees. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-6
+#| echo: false
+learnr2::question(
+  "Change the code to compare the subspace spanned by the decoder's 10 columns with the one spanned by the 10 principal components of X_train. Show the principal angles between the two subspaces, in degrees. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-6-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+
+def train(model, lr, steps=500):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    history = []
+    for step in range(steps):
+        loss = ((model(x_train) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            history.append(((model(x_test) - x_test) ** 2).mean().item())
+    return loss.item(), history
+
+torch.manual_seed(1)
+linear = nn.Sequential(nn.Linear(64, 10), nn.Linear(10, 64))
+train(linear, lr=0.05)
+pca = PCA(n_components=10).fit(X_train)
+np.degrees(subspace_angles(linear[1].weight.detach().numpy(), pca.components_.T)).round(1)
+```
+
+###
+
+The *principal angles* measure how far apart two subspaces are, and all 10 are within about 4 degrees of 0, so the decoder spans almost exactly the principal subspace. Any 10 independent directions in that subspace rebuild the images equally well, which is why training settled on a skewed set of them.
+
+### Exercise 7
+
+In your own words, what is an undercomplete autoencoder?
+
+```{r}
+#| label: undercomplete-autoencoders-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is an undercomplete autoencoder?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+An undercomplete autoencoder is a network trained to reproduce its input through a code that has fewer numbers than the input. Because it cannot copy everything, it has to keep the most important features, and when it is linear it learns the same subspace as principal components analysis.
+
+###
+
+Making the encoder and decoder nonlinear turns the autoencoder into a more powerful, nonlinear version of principal components analysis. Too much capacity defeats the purpose, though, since a powerful enough network could memorize each training image by its index and learn nothing about digits.
+
+### Exercise 8
+
+Change the code to also train, with seed 1, a nonlinear autoencoder with the layers below, using learning rate 0.01. Show the final test error of the linear and nonlinear autoencoders next to that of principal components analysis. Render.
+
+```default
+encoder: 64 inputs -> 64 ReLU units -> 10-number code
+decoder: 10-number code -> 64 ReLU units -> 64 outputs
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-8
+#| echo: false
+learnr2::question(
+  "Change the code to also train, with seed 1, a nonlinear autoencoder with the layers below, using learning rate 0.01. Show the final test error of the linear and nonlinear autoencoders next to that of principal components analysis. Render. encoder: 64 inputs -> 64 ReLU units -> 10-number code decoder: 10-number code -> 64 ReLU units -> 64 outputs In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-8-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+
+def train(model, lr, steps=500):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    history = []
+    for step in range(steps):
+        loss = ((model(x_train) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            history.append(((model(x_test) - x_test) ** 2).mean().item())
+    return loss.item(), history
+
+torch.manual_seed(1)
+linear = nn.Sequential(nn.Linear(64, 10), nn.Linear(10, 64))
+linear_history = train(linear, lr=0.05)[1]
+torch.manual_seed(1)
+nonlinear = nn.Sequential(nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 10),
+                          nn.Linear(10, 64), nn.ReLU(), nn.Linear(64, 64))
+nonlinear_history = train(nonlinear, lr=0.01)[1]
+pca = PCA(n_components=10).fit(X_train)
+pd.Series({
+    "pca": np.mean((X_test - pca.inverse_transform(pca.transform(X_test))) ** 2),
+    "linear": linear_history[-1],
+    "nonlinear": nonlinear_history[-1]
+}).round(4)
+```
+
+###
+
+With the same 10-number code, the nonlinear autoencoder rebuilds the test digits with about 30% less error than principal components analysis, about 0.014 against 0.0196. A curved surface through the space of images can follow the digits more closely than any flat 10-dimensional subspace.
+
+### Exercise 9
+
+Change the code to plot the test error of both autoencoders against the training step, with a horizontal line at the test error of principal components analysis. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: undercomplete-autoencoders-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the test error of both autoencoders against the training step, with a horizontal line at the test error of principal components analysis. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-9-answer
+#| echo: true
+#| fig-alt: "Line plot of test reconstruction error against training step from 1 to 500, with one line for the linear autoencoder, one for the nonlinear autoencoder, and a horizontal line for principal components analysis. Both errors fall quickly at first, the linear one settles onto the PCA line, and the nonlinear one keeps falling below it."
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+
+def train(model, lr, steps=500):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    history = []
+    for step in range(steps):
+        loss = ((model(x_train) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            history.append(((model(x_test) - x_test) ** 2).mean().item())
+    return loss.item(), history
+
+torch.manual_seed(1)
+linear = nn.Sequential(nn.Linear(64, 10), nn.Linear(10, 64))
+linear_history = train(linear, lr=0.05)[1]
+torch.manual_seed(1)
+nonlinear = nn.Sequential(nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 10),
+                          nn.Linear(10, 64), nn.ReLU(), nn.Linear(64, 64))
+nonlinear_history = train(nonlinear, lr=0.01)[1]
+pca = PCA(n_components=10).fit(X_train)
+pca_error = np.mean((X_test - pca.inverse_transform(pca.transform(X_test))) ** 2)
+
+fig, ax = plt.subplots()
+ax.plot(linear_history, label="linear")
+ax.plot(nonlinear_history, label="nonlinear")
+ax.axhline(pca_error, color="black", linestyle="--", label="pca")
+ax.legend()
+plt.show()
+```
+
+###
+
+Both errors start high and fall fast, so the first steps squeeze the rest of the curve against the bottom of the plot. A log scale on the error would show the end of training, where the two autoencoders part ways, much more clearly.
+
+### Exercise 10
+
+Finish the plot. Put the error on a log scale. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: undercomplete-autoencoders-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Put the error on a log scale. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undercomplete-autoencoders-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of test reconstruction error per pixel, on a log scale, against training step for autoencoders with a 10-number code on 450 held-out handwritten digits, showing that the linear autoencoder levels off at the error of principal components analysis while the nonlinear autoencoder falls well below it."
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+
+def train(model, lr, steps=500):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    history = []
+    for step in range(steps):
+        loss = ((model(x_train) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            history.append(((model(x_test) - x_test) ** 2).mean().item())
+    return loss.item(), history
+
+torch.manual_seed(1)
+linear = nn.Sequential(nn.Linear(64, 10), nn.Linear(10, 64))
+linear_history = train(linear, lr=0.05)[1]
+torch.manual_seed(1)
+nonlinear = nn.Sequential(nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 10),
+                          nn.Linear(10, 64), nn.ReLU(), nn.Linear(64, 64))
+nonlinear_history = train(nonlinear, lr=0.01)[1]
+pca = PCA(n_components=10).fit(X_train)
+pca_error = np.mean((X_test - pca.inverse_transform(pca.transform(X_test))) ** 2)
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(range(1, 501), linear_history, linewidth=2, label="Linear autoencoder")
+ax.plot(range(1, 501), nonlinear_history, linewidth=2, label="Nonlinear autoencoder")
+ax.axhline(pca_error, color="#333333", linestyle="--", linewidth=1.5, label="Principal components analysis")
+ax.set_yscale("log")
+fig.suptitle("Test Reconstruction Error by Training Step, 10-Number Code", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("The linear autoencoder stops at the PCA error, and the nonlinear one goes below it", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Training step (full batch of 1,347 images)")
+ax.set_ylabel("Mean squared error per pixel (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: scikit-learn handwritten digits, 450 test images held out with random state 1, PyTorch seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The linear autoencoder cannot beat principal components analysis however long it trains, because it can only reach the same subspace by a slower route. Experiments in the chapter's sources found the same thing at a larger scale, where deep autoencoders compressed images far better than linear ones or principal components analysis.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: undercomplete-autoencoders-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the test reconstruction error of a linear and a nonlinear autoencoder with a 10-number code as they train for 500 steps, against the error of principal components analysis. The linear autoencoder levels off at the PCA line, while the nonlinear one keeps going down to well below it.
+
+###
+
+Autoencoders were long used mainly to reduce dimension, and a short code also speeds up search. *Semantic hashing* trains an autoencoder whose code is binary, then finds similar documents or images by looking up items with the same code, or with a code that differs in a bit or two.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add undercomplete autoencoders of handwritten digits
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: undercomplete-autoencoders-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add undercomplete autoencoders of handwritten digits In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+autoencoders $ git log --oneline -3
+4be71c0 Add undercomplete autoencoders of handwritten digits
+91d3a5e Initial setup with work.qmd and .gitignore
+```
+
+###
+
+A *sparse autoencoder* takes a different route to useful features: it may have a large code but pays a penalty for every nonzero code value, much like the sparse coding of Chapter 13. The chapter reads that penalty as a prior that says each input is explained by only a few latent causes.
+
+## Denoising autoencoders
+
+A code larger than the input lets an autoencoder copy its input exactly, unless training gives it some other job. This section gives an overcomplete autoencoder that job, by feeding it noisy digits and asking it for the clean ones.
+
+### Exercise 1
+
+Start a new chunk that splits the digits as before and adds normal noise with standard deviation 0.3 (seed 1) to `x_test`. Save the noise as `z` and the noisy images as `noisy`, and show the mean squared error between `noisy` and `x_test`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: denoising-autoencoders-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that splits the digits as before and adds normal noise with standard deviation 0.3 (seed 1) to x_test. Save the noise as z and the noisy images as noisy, and show the mean squared error between noisy and x_test. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-1-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+noisy = x_test + 0.3 * z
+round(((noisy - x_test) ** 2).mean().item(), 4)
+```
+
+###
+
+The error is close to 0.09, the variance of the noise, as it should be when nothing has been removed. Adding Gaussian noise is one *corruption process*, and blanking some pixels at random is another common one.
+
+### Exercise 2
+
+Change the code to build, with seed 1, an overcomplete autoencoder: a linear layer from 64 inputs to 128 ReLU units, followed by a linear layer back to 64 outputs. Show its number of parameters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: denoising-autoencoders-2
+#| echo: false
+learnr2::question(
+  "Change the code to build, with seed 1, an overcomplete autoencoder: a linear layer from 64 inputs to 128 ReLU units, followed by a linear layer back to 64 outputs. Show its number of parameters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-2-answer
+#| echo: true
+torch.manual_seed(1)
+plain = nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64))
+sum(p.numel() for p in plain.parameters())
+```
+
+###
+
+The code has 128 numbers for an input of 64, so the network is *overcomplete*, with 16,576 parameters, about 12 times as many as the linear autoencoder. With that much room, even a linear encoder and decoder could learn the identity map and copy every input exactly.
+
+### Exercise 3
+
+Change the code to train `plain` to reproduce `x_train` with Adam, learning rate 0.01, for 300 full-batch steps. Show its test error on the clean images and on `noisy`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: denoising-autoencoders-3
+#| echo: false
+learnr2::question(
+  "Change the code to train plain to reproduce x_train with Adam, learning rate 0.01, for 300 full-batch steps. Show its test error on the clean images and on noisy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-3-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+noisy = x_test + 0.3 * z
+
+def train(model, noise, steps=300, lr=0.01):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    for step in range(steps):
+        inputs = x_train + noise * torch.randn_like(x_train)
+        loss = ((model(inputs) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return model
+
+torch.manual_seed(1)
+plain = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0)
+with torch.no_grad():
+    result = pd.Series({
+        "clean": ((plain(x_test) - x_test) ** 2).mean().item(),
+        "noisy": ((plain(noisy) - x_test) ** 2).mean().item()
+    })
+result.round(4)
+```
+
+###
+
+The plain autoencoder rebuilds clean test digits almost perfectly, but given noisy ones it passes most of the noise straight through. It has learned to copy, which is exactly the useless solution the chapter warns about for overcomplete codes.
+
+### Exercise 4
+
+Change the code to also train `denoiser`, with the same layers and seed, which at every step adds fresh noise with standard deviation 0.3 to `x_train` and learns to output the clean images. Show both models' clean and noisy test errors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: denoising-autoencoders-4
+#| echo: false
+learnr2::question(
+  "Change the code to also train denoiser, with the same layers and seed, which at every step adds fresh noise with standard deviation 0.3 to x_train and learns to output the clean images. Show both models' clean and noisy test errors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-4-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+noisy = x_test + 0.3 * z
+
+def train(model, noise, steps=300, lr=0.01):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    for step in range(steps):
+        inputs = x_train + noise * torch.randn_like(x_train)
+        loss = ((model(inputs) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return model
+
+torch.manual_seed(1)
+plain = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0)
+torch.manual_seed(1)
+denoiser = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0.3)
+with torch.no_grad():
+    result = pd.DataFrame({
+        model_name: {
+            "clean": ((model(x_test) - x_test) ** 2).mean().item(),
+            "noisy": ((model(noisy) - x_test) ** 2).mean().item()
+        }
+        for model_name, model in [("plain", plain), ("denoiser", denoiser)]
+    })
+result.round(4)
+```
+
+###
+
+A *denoising autoencoder* (DAE) is trained on corrupted inputs but scored against the clean originals, so copying no longer pays. On the noisy test digits its error, about 0.02, is a small fraction of the plain model's, at the cost of a little more error on clean digits.
+
+### Exercise 5
+
+Change the code to show the first six test digits as 8 by 8 images in three rows: clean, noisy, and the denoiser's output for the noisy version. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: denoising-autoencoders-5
+#| echo: false
+learnr2::question(
+  "Change the code to show the first six test digits as 8 by 8 images in three rows: clean, noisy, and the denoiser's output for the noisy version. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-5-answer
+#| echo: true
+#| fig-alt: "Grid of 18 small grayscale images in three rows of six handwritten digits: clean digits in the top row, the same digits covered in speckled noise in the middle row, and the denoising autoencoder's outputs in the bottom row, which look like slightly blurred versions of the clean digits."
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+noisy = x_test + 0.3 * z
+
+def train(model, noise, steps=300, lr=0.01):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    for step in range(steps):
+        inputs = x_train + noise * torch.randn_like(x_train)
+        loss = ((model(inputs) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return model
+
+torch.manual_seed(1)
+denoiser = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0.3)
+with torch.no_grad():
+    rows = [x_test, noisy, denoiser(noisy)]
+
+fig, axes = plt.subplots(3, 6)
+for r, images in enumerate(rows):
+    for i in range(6):
+        axes[r, i].imshow(images[i].reshape(8, 8), cmap="gray_r")
+        axes[r, i].axis("off")
+plt.show()
+```
+
+###
+
+The noisy digits are hard to read, and the denoiser's outputs are clean again, if slightly blurred. Using networks to clean up noisy inputs goes back to the late 1980s, but the name *denoising autoencoder* stands for a newer aim: to learn a useful code as a by-product of removing noise.
+
+### Exercise 6
+
+Change the code to compare, for each noisy test image, the denoiser's correction, its output minus its input, with the true correction, the clean image minus the noisy one. Summarize the cosine similarity of the two across the 450 images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: denoising-autoencoders-6
+#| echo: false
+learnr2::question(
+  "Change the code to compare, for each noisy test image, the denoiser's correction, its output minus its input, with the true correction, the clean image minus the noisy one. Summarize the cosine similarity of the two across the 450 images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-6-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+noisy = x_test + 0.3 * z
+
+def train(model, noise, steps=300, lr=0.01):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    for step in range(steps):
+        inputs = x_train + noise * torch.randn_like(x_train)
+        loss = ((model(inputs) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return model
+
+torch.manual_seed(1)
+denoiser = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0.3)
+with torch.no_grad():
+    cosine = nn.functional.cosine_similarity(denoiser(noisy) - noisy, x_test - noisy, dim=1)
+pd.Series(cosine.numpy()).describe().round(3)
+```
+
+###
+
+The correction points close to the true direction for every image, with an average cosine near 0.9, so the denoiser pushes each noisy point back toward the region where real digits lie. The chapter explains that this push, the reconstruction minus the input, estimates the *score*, the gradient of the log density of the data.
+
+### Exercise 7
+
+Change the code to measure both models at noise levels from 0 to 0.5 in steps of 0.1, adding that multiple of `z` to `x_test`. Show the error of the noisy input and of each model's output, saved as `errors`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: denoising-autoencoders-7
+#| echo: false
+learnr2::question(
+  "Change the code to measure both models at noise levels from 0 to 0.5 in steps of 0.1, adding that multiple of z to x_test. Show the error of the noisy input and of each model's output, saved as errors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-7-answer
+#| echo: true
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+
+def train(model, noise, steps=300, lr=0.01):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    for step in range(steps):
+        inputs = x_train + noise * torch.randn_like(x_train)
+        loss = ((model(inputs) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return model
+
+torch.manual_seed(1)
+plain = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0)
+torch.manual_seed(1)
+denoiser = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0.3)
+levels = np.round(np.arange(0, 0.55, 0.1), 1)
+with torch.no_grad():
+    errors = pd.DataFrame({
+        "noise_sd": levels,
+        "noisy_input": [((s * z) ** 2).mean().item() for s in levels],
+        "plain": [((plain(x_test + s * z) - x_test) ** 2).mean().item() for s in levels],
+        "denoiser": [((denoiser(x_test + s * z) - x_test) ** 2).mean().item() for s in levels]
+    })
+errors.round(4)
+```
+
+###
+
+The plain model's error is never far below that of the noisy input, while the denoiser's error grows slowly and stays far below it, even at 0.5, more noise than it saw in training. Only on clean or nearly clean images, at 0 and 0.1, does the plain model come out ahead.
+
+### Exercise 8
+
+Change the code to plot each of the three errors against the noise level. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: denoising-autoencoders-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot each of the three errors against the noise level. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-8-answer
+#| echo: true
+#| fig-alt: "Line plot of mean squared error against noise standard deviation from 0 to 0.5, with lines for the noisy input, the plain autoencoder, and the denoising autoencoder. The noisy input and plain model lines curve steeply upward, and the denoiser's line stays low."
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+
+def train(model, noise, steps=300, lr=0.01):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    for step in range(steps):
+        inputs = x_train + noise * torch.randn_like(x_train)
+        loss = ((model(inputs) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return model
+
+torch.manual_seed(1)
+plain = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0)
+torch.manual_seed(1)
+denoiser = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0.3)
+levels = np.round(np.arange(0, 0.55, 0.1), 1)
+with torch.no_grad():
+    errors = pd.DataFrame({
+        "noise_sd": levels,
+        "noisy_input": [((s * z) ** 2).mean().item() for s in levels],
+        "plain": [((plain(x_test + s * z) - x_test) ** 2).mean().item() for s in levels],
+        "denoiser": [((denoiser(x_test + s * z) - x_test) ** 2).mean().item() for s in levels]
+    })
+
+fig, ax = plt.subplots()
+for column in ["noisy_input", "plain", "denoiser"]:
+    ax.plot(errors["noise_sd"], errors[column], marker="o", label=column)
+ax.legend()
+plt.show()
+```
+
+###
+
+The noisy input's error grows with the square of the noise level, and the plain model's line follows the same curve a little lower. The denoiser's line is nearly flat by comparison.
+
+### Exercise 9
+
+Finish the plot. Mark the noise level used in training. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: denoising-autoencoders-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the noise level used in training. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: denoising-autoencoders-9-answer
+#| echo: true
+#| fig-alt: "Finished line plot of reconstruction error on 450 held-out handwritten digits against the standard deviation of added noise, from 0 to 0.5, showing that the overcomplete autoencoder trained on clean digits passes most of the noise through while the denoising autoencoder, trained at noise 0.3, keeps the error low at every level above 0.1."
+X_train, X_test = train_test_split(load_digits().data / 16, test_size=0.25, random_state=1)
+x_train = torch.tensor(X_train, dtype=torch.float32)
+x_test = torch.tensor(X_test, dtype=torch.float32)
+z = torch.tensor(np.random.default_rng(1).normal(size=X_test.shape), dtype=torch.float32)
+
+def train(model, noise, steps=300, lr=0.01):
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    for step in range(steps):
+        inputs = x_train + noise * torch.randn_like(x_train)
+        loss = ((model(inputs) - x_train) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return model
+
+torch.manual_seed(1)
+plain = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0)
+torch.manual_seed(1)
+denoiser = train(nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 64)), noise=0.3)
+levels = np.round(np.arange(0, 0.55, 0.1), 1)
+with torch.no_grad():
+    errors = pd.DataFrame({
+        "noise_sd": levels,
+        "noisy_input": [((s * z) ** 2).mean().item() for s in levels],
+        "plain": [((plain(x_test + s * z) - x_test) ** 2).mean().item() for s in levels],
+        "denoiser": [((denoiser(x_test + s * z) - x_test) ** 2).mean().item() for s in levels]
+    })
+
+labels = {
+    "noisy_input": "Noisy input, no model",
+    "plain": "Overcomplete autoencoder, trained on clean digits",
+    "denoiser": "Denoising autoencoder, trained at noise 0.3"
+}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for column, label in labels.items():
+    ax.plot(errors["noise_sd"], errors[column], marker="o", linewidth=2, label=label)
+ax.axvline(0.3, color="#999999", linestyle=":", linewidth=1.5)
+ax.text(0.29, 0.12, "training noise", color="#555555", ha="right")
+fig.suptitle("Reconstruction Error on Noisy Digits by Noise Level", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("The plain overcomplete autoencoder copies the noise, and the denoiser removes most of it", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Standard deviation of the added noise")
+ax.set_ylabel("Mean squared error per pixel")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="upper left")
+fig.text(0.01, 0.01, "Source: scikit-learn handwritten digits, 450 test images with noise seed 1, PyTorch seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Both networks have exactly the same layers, so the whole difference comes from what they were trained to do. A regularized autoencoder, in the chapter's terms, can be overcomplete and still learn something useful, provided its loss rewards more than copying.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: denoising-autoencoders-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the reconstruction error on noisy test digits as the noise grows from 0 to 0.5, for the noisy input itself, an overcomplete autoencoder trained on clean digits, and a denoising autoencoder trained at noise 0.3. The plain autoencoder's error climbs almost as fast as the noise, while the denoiser keeps it low.
+
+###
+
+A *contractive autoencoder* gets a similar effect from a penalty on the encoder's derivatives, so that small changes in the input barely move the code. The chapter shows the two ideas are linked, since with very small noise the denoising loss acts like a contractive penalty on the whole reconstruction.
+
+## Summary
+
+This tutorial covered [Chapter 14: Autoencoders](https://www.deeplearningbook.org/contents/autoencoders.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **PyTorch**, **NumPy**, **SciPy**, **pandas**, **Matplotlib**, and **scikit-learn** to train autoencoders on handwritten digits, compare a linear autoencoder with principal components analysis, and teach an overcomplete autoencoder to remove noise.
+
+For the code, see the [PyTorch tutorial on building a neural network](https://docs.pytorch.org/tutorials/beginner/basics/buildmodel_tutorial.html), which covers the layers and training loop used here.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `autoencoders` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your autoencoders repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/autoencoders/blob/main/work.qmd
+```
+
+###
+
+An autoencoder finds the surface that the data lie on through a tug of war between two pressures: they must rebuild the training examples, yet a constraint or penalty pushes them to ignore everything else. The result is a code that changes when the input moves along the surface where the data lie, and barely changes when it moves off it.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/autoencoders/work.html
+```
+
+###
+
+Treating the encoder and decoder as probability distributions, rather than fixed functions, links autoencoders to latent variable models. That link leads to the variational autoencoder of Chapter 20, one of the book's deep generative models.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "autoencoders")
+```

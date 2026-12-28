@@ -1,0 +1,1082 @@
+---
+title: "Linear Factor Models"
+subtitle: "Probabilistic PCA and factor analysis of simulated data, sparse coding of handwritten digits, and independent component analysis of mixed signals."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 13
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import signal, stats
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA, FactorAnalysis, FastICA, MiniBatchDictionaryLearning
+from sklearn.model_selection import cross_val_score
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 13: Linear Factor Models](https://www.deeplearningbook.org/contents/linear_factors.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to simulate data from a linear factor model, compare probabilistic PCA with factor analysis, learn a sparse code for handwritten digits, and separate mixed signals with independent component analysis. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `linear-factor-models`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Linear Factor Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named linear-factor-models. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Linear Factor Models\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Much research in deep learning builds a probability model of the input itself, often with hidden *latent variables* that offer another way to describe each example. Linear factor models are the simplest such models, and the deeper generative models of Part III extend their ideas.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, and `signal` and `stats` from `scipy`. From `sklearn`, import `load_digits`, `PCA`, `FactorAnalysis`, `FastICA`, `MiniBatchDictionaryLearning`, and `cross_val_score`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, and signal and stats from scipy. From sklearn, import load_digits, PCA, FactorAnalysis, FastICA, MiniBatchDictionaryLearning, and cross_val_score. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import signal, stats
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA, FactorAnalysis, FastICA, MiniBatchDictionaryLearning
+from sklearn.model_selection import cross_val_score
+```
+
+###
+
+A *linear factor model* first draws independent factors h, then makes the data as x = W h + b plus noise. Probabilistic PCA, factor analysis, and independent component analysis all share this recipe and differ only in what they assume about the noise and about the distribution of h.
+
+## Probabilistic PCA and factor analysis
+
+Probabilistic PCA and factor analysis both explain the data with a few Gaussian factors plus Gaussian noise, but they treat the noise differently. This section simulates data whose noise differs from one variable to the next and shows which model copes.
+
+### Exercise 1
+
+Start a new chunk that simulates the model below with seed 1: draw 500 rows of two standard normal factors h, then set x = W h plus independent normal noise. Save the result as `X` and show each column's standard deviation. Render.
+
+```default
+W rows: (1.0, 0.0), (0.9, 0.3), (0.8, -0.2), (0.0, 1.0), (0.3, 0.8), (-0.2, 0.9)
+noise standard deviations: 0.2, 0.4, 0.6, 0.8, 1.0, 1.5
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that simulates the model below with seed 1: draw 500 rows of two standard normal factors h, then set x = W h plus independent normal noise. Save the result as X and show each column's standard deviation. Render. W rows: (1.0, 0.0), (0.9, 0.3), (0.8, -0.2), (0.0, 1.0), (0.3, 0.8), (-0.2, 0.9) noise standard deviations: 0.2, 0.4, 0.6, 0.8, 1.0, 1.5 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-1-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+X.std(axis=0).round(3)
+```
+
+###
+
+The first three variables depend mostly on the first factor and the last three on the second. The noise grows from one variable to the next, so the sixth variable, with a standard deviation of 1.756, is mostly noise.
+
+### Exercise 2
+
+Change the code to compare the sample covariance of `X` with W Wᵀ + Ψ, where Ψ is the diagonal matrix of the noise variances. Show W Wᵀ + Ψ and the largest absolute difference between the two matrices. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-2
+#| echo: false
+learnr2::question(
+  "Change the code to compare the sample covariance of X with W Wᵀ + Ψ, where Ψ is the diagonal matrix of the noise variances. Show W Wᵀ + Ψ and the largest absolute difference between the two matrices. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-2-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+model_cov = W @ W.T + np.diag(noise_sd ** 2)
+print(model_cov.round(2))
+round(float(np.abs(np.cov(X.T) - model_cov).max()), 3)
+```
+
+###
+
+With Gaussian factors and Gaussian noise, x is simply multivariate normal with covariance W Wᵀ + Ψ, and the sample covariance of 500 rows is within 0.146 of it. The off-diagonal entries come entirely from W Wᵀ, so the factors' job is to explain how the variables move together.
+
+### Exercise 3
+
+Change the code to fit factor analysis with two factors and random state 1. Show its estimated noise variance for each variable next to the true noise variances. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit factor analysis with two factors and random state 1. Show its estimated noise variance for each variable next to the true noise variances. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-3-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+fa = FactorAnalysis(n_components=2, random_state=1).fit(X)
+pd.DataFrame({"true": noise_sd ** 2, "factor_analysis": fa.noise_variance_}).round(3)
+```
+
+###
+
+*Factor analysis* gives each variable its own noise variance, and here it recovers all six, from 0.061 against a true 0.04 up to 2.228 against 2.25. Its factors are standard normal, and the variables are independent once the factors are known.
+
+### Exercise 4
+
+Change the code to fit probabilistic PCA with two components instead. Show its single noise variance next to the average of the six true noise variances. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-4
+#| echo: false
+learnr2::question(
+  "Change the code to fit probabilistic PCA with two components instead. Show its single noise variance next to the average of the six true noise variances. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-4-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+pca = PCA(n_components=2).fit(X)
+pd.Series({"probabilistic_pca": pca.noise_variance_, "true_average": np.mean(noise_sd ** 2)}).round(3)
+```
+
+###
+
+*Probabilistic PCA* is factor analysis with one noise variance shared by every variable, here 0.709, close to the true average of 0.742. As that shared variance shrinks toward 0, probabilistic PCA turns into ordinary PCA.
+
+### Exercise 5
+
+Change the code to show the eigenvalues of the covariance matrix that probabilistic PCA fits, next to the eigenvalues of the sample covariance of `X`, both from largest to smallest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-5
+#| echo: false
+learnr2::question(
+  "Change the code to show the eigenvalues of the covariance matrix that probabilistic PCA fits, next to the eigenvalues of the sample covariance of X, both from largest to smallest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-5-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+pca = PCA(n_components=2).fit(X)
+pd.DataFrame({
+    "probabilistic_pca": np.linalg.eigvalsh(pca.get_covariance())[::-1],
+    "sample": np.linalg.eigvalsh(np.cov(X.T))[::-1]
+}).round(3)
+```
+
+###
+
+Probabilistic PCA keeps the two largest eigenvalues and sets the other four to the same 0.709, a Gaussian shaped like a pancake, wide in two directions and thin in the rest. The chapter reads this as learning a *manifold*, a flat plane through the data with a thin layer of noise around it.
+
+### Exercise 6
+
+Change the code to fit both models with two components. Show each variable's weight in the two principal components and in the two factors that factor analysis finds. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-6
+#| echo: false
+learnr2::question(
+  "Change the code to fit both models with two components. Show each variable's weight in the two principal components and in the two factors that factor analysis finds. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-6-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+pca = PCA(n_components=2).fit(X)
+fa = FactorAnalysis(n_components=2, random_state=1).fit(X)
+pd.DataFrame(
+    np.column_stack([pca.components_.T, fa.components_.T]),
+    columns=["pc_1", "pc_2", "factor_1", "factor_2"]
+).round(3)
+```
+
+###
+
+The first principal component puts its largest weight, 0.768, on the sixth variable, the noisiest one, because PCA counts all variance as signal. The factors from factor analysis come close to the columns of W, apart from a flipped sign on the first, since that model sets the extra noise aside.
+
+### Exercise 7
+
+Change the code to show the average log-likelihood of a row of `X` under each fitted model. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-7
+#| echo: false
+learnr2::question(
+  "Change the code to show the average log-likelihood of a row of X under each fitted model. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-7-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+pca = PCA(n_components=2).fit(X)
+fa = FactorAnalysis(n_components=2, random_state=1).fit(X)
+pd.Series({"probabilistic_pca": pca.score(X), "factor_analysis": fa.score(X)}).round(3)
+```
+
+###
+
+Both models are Gaussians fitted by maximum likelihood, so each gives every row a density, and factor analysis scores higher, -8.243 against -9.045. One shared noise variance is too large for the quiet variables and too small for the noisy ones, and both mistakes cost likelihood.
+
+### Exercise 8
+
+In your own words, what is the difference between factor analysis and probabilistic PCA?
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-8
+#| echo: false
+learnr2::question(
+  "In your own words, what is the difference between factor analysis and probabilistic PCA?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Both models make the data from a few standard normal factors plus Gaussian noise. Factor analysis lets each variable have its own noise variance, while probabilistic PCA forces one noise variance on every variable, and it becomes ordinary PCA as that variance shrinks to 0.
+
+###
+
+The two models also share a weakness: rotating the factors leaves W Wᵀ, and so the fitted distribution, unchanged. A Gaussian prior on h cannot tell one rotation of the factors from another, which is why both models report a subspace rather than particular directions.
+
+### Exercise 9
+
+Change the code to compare the two models by five-fold cross-validated log-likelihood, for 0 to 6 components. Use random state 1 for factor analysis. Save the table as `scores`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-9
+#| echo: false
+learnr2::question(
+  "Change the code to compare the two models by five-fold cross-validated log-likelihood, for 0 to 6 components. Use random state 1 for factor analysis. Save the table as scores. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-9-answer
+#| echo: true
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+components = range(7)
+scores = pd.DataFrame({
+    "components": components,
+    "probabilistic_pca": [cross_val_score(PCA(n_components=k), X, cv=5).mean() for k in components],
+    "factor_analysis": [cross_val_score(FactorAnalysis(n_components=k, random_state=1), X, cv=5).mean() for k in components]
+})
+scores.round(4)
+```
+
+###
+
+Factor analysis scores best on held-out rows with 2 factors, the number used to simulate the data. Probabilistic PCA keeps improving up to 5 components, where it matches the sample covariance exactly, because extra components are its only way to describe unequal noise.
+
+### Exercise 10
+
+Change the code to plot the cross-validated log-likelihood against the number of components, with one line for each model. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the cross-validated log-likelihood against the number of components, with one line for each model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-10-answer
+#| echo: true
+#| fig-alt: "Line plot of cross-validated log-likelihood against the number of components from 0 to 6, with one line for probabilistic PCA and one for factor analysis. The factor analysis line rises quickly and levels off at 2 components, while the probabilistic PCA line climbs slowly until 5."
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+components = range(7)
+scores = pd.DataFrame({
+    "components": components,
+    "probabilistic_pca": [cross_val_score(PCA(n_components=k), X, cv=5).mean() for k in components],
+    "factor_analysis": [cross_val_score(FactorAnalysis(n_components=k, random_state=1), X, cv=5).mean() for k in components]
+})
+
+fig, ax = plt.subplots()
+ax.plot(scores["components"], scores["probabilistic_pca"], marker="o", label="probabilistic_pca")
+ax.plot(scores["components"], scores["factor_analysis"], marker="o", label="factor_analysis")
+ax.legend()
+plt.show()
+```
+
+###
+
+With 0 components, probabilistic PCA is a Gaussian with one variance for every variable and factor analysis one with a variance for each, so factor analysis starts ahead and climbs faster. It dips at 6 components, where it has more parameters than the data can support.
+
+### Exercise 11
+
+Finish the plot. Mark each model's best number of components. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark each model's best number of components. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: probabilistic-pca-and-factor-analysis-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot of five-fold cross-validated log-likelihood against the number of components from 0 to 6 for simulated data with two factors, showing that factor analysis is best at the true 2 factors while probabilistic PCA needs 5 components to reach the same level, because it mistakes unequal noise for structure."
+W = np.array([[1.0, 0.0], [0.9, 0.3], [0.8, -0.2], [0.0, 1.0], [0.3, 0.8], [-0.2, 0.9]])
+noise_sd = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.5])
+rng = np.random.default_rng(1)
+h = rng.normal(size=(500, 2))
+X = h @ W.T + rng.normal(size=(500, 6)) * noise_sd
+components = range(7)
+scores = pd.DataFrame({
+    "components": components,
+    "probabilistic_pca": [cross_val_score(PCA(n_components=k), X, cv=5).mean() for k in components],
+    "factor_analysis": [cross_val_score(FactorAnalysis(n_components=k, random_state=1), X, cv=5).mean() for k in components]
+})
+
+labels = {"factor_analysis": "Factor analysis", "probabilistic_pca": "Probabilistic PCA"}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for column, label in labels.items():
+    line, = ax.plot(scores["components"], scores[column], marker="o", linewidth=2, label=label)
+    best = scores.loc[np.isclose(scores[column], scores[column].max())].iloc[0]
+    ax.plot(best["components"], best[column], marker="o", markersize=14, fillstyle="none", color=line.get_color())
+fig.suptitle("Cross-Validated Log-Likelihood by Number of Components", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Factor analysis finds the true 2 factors, while probabilistic PCA needs 5 components", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Number of components (circled: best for each model)")
+ax.set_ylabel("Average log-likelihood of a held-out row")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: simulated linear factor model, 500 rows, 6 variables, 2 factors, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Choosing the number of components by held-out likelihood works only when the model's assumptions fit the data. Probabilistic PCA is not wrong to want 5 components, since its one shared noise variance leaves it no other way to describe the data.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the cross-validated log-likelihood of factor analysis and probabilistic PCA for 0 to 6 components, on data simulated from two factors with unequal noise. Factor analysis is best at the true 2 factors, while probabilistic PCA keeps improving until 5 components.
+
+###
+
+Factor analysis and probabilistic PCA are usually fitted with the EM algorithm, which alternates between guessing the factors and updating W and the noise. **scikit-learn** fits probabilistic PCA in closed form from the eigenvalues instead, which is why the PCA results needed no random state.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add probabilistic PCA and factor analysis
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: probabilistic-pca-and-factor-analysis-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add probabilistic PCA and factor analysis In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-factor-models $ git log --oneline -3
+8d1e4a2 Add probabilistic PCA and factor analysis
+c3f907b Initial setup with work.qmd and .gitignore
+```
+
+###
+
+PCA, the chapter shows, is also the best linear autoencoder: an encoder that multiplies by Wᵀ and a decoder that multiplies by W rebuild the data with the least squared error when the columns of W span the top eigenvectors. Chapter 14 replaces both maps with neural networks.
+
+## Sparse coding and independent component analysis
+
+Sparse coding and independent component analysis keep the linear recipe but drop the Gaussian factors, which lets each one find particular directions rather than just a subspace. This section learns a sparse code for the handwritten digits and then separates three signals that have been added together.
+
+### Exercise 1
+
+Start a new chunk that learns 36 dictionary atoms for the centered digits (pixels divided by 16) by sparse coding, with penalty 2 for learning, 0.2 for encoding, and random state 1. Show the dictionary and code shapes and the share of zero codes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that learns 36 dictionary atoms for the centered digits (pixels divided by 16) by sparse coding, with penalty 2 for learning, 0.2 for encoding, and random state 1. Show the dictionary and code shapes and the share of zero codes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-1-answer
+#| echo: true
+X = load_digits().data / 16
+X_centered = X - X.mean(axis=0)
+coder = MiniBatchDictionaryLearning(n_components=36, alpha=2, transform_algorithm="lasso_cd",
+                                    transform_alpha=0.2, random_state=1)
+codes = coder.fit_transform(X_centered)
+print(coder.components_.shape, codes.shape)
+round(float(np.mean(codes == 0)), 3)
+```
+
+###
+
+*Sparse coding* describes each image as a weighted sum of a few dictionary images, or atoms, and here about three quarters of the weights are exactly zero. A penalty on the L1 norm of the code, like the L1 weight penalty of Chapter 7, is what pushes so many weights to zero.
+
+### Exercise 2
+
+Change the code to show the smallest, average, and largest number of nonzero codes per image. Compare the average squared reconstruction error per image with that of PCA keeping 9 components. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the smallest, average, and largest number of nonzero codes per image. Compare the average squared reconstruction error per image with that of PCA keeping 9 components. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-2-answer
+#| echo: true
+X = load_digits().data / 16
+X_centered = X - X.mean(axis=0)
+coder = MiniBatchDictionaryLearning(n_components=36, alpha=2, transform_algorithm="lasso_cd",
+                                    transform_alpha=0.2, random_state=1)
+codes = coder.fit_transform(X_centered)
+nonzero = (codes != 0).sum(axis=1)
+pca = PCA(n_components=9).fit(X_centered)
+pd.Series({
+    "fewest_nonzero": nonzero.min(),
+    "average_nonzero": nonzero.mean(),
+    "most_nonzero": nonzero.max(),
+    "sparse_coding_error": np.sum((X_centered - codes @ coder.components_) ** 2, axis=1).mean(),
+    "pca_9_error": np.sum((X_centered - pca.inverse_transform(pca.transform(X_centered))) ** 2, axis=1).mean()
+}).round(3)
+```
+
+###
+
+Each image uses about 9 of the 36 atoms on average, but the count ranges widely from image to image, and the reconstruction error is lower than PCA's with 9 components. Sparse coding can choose a different handful of atoms for each image, while PCA must use the same 9 directions for all of them.
+
+### Exercise 3
+
+Change the code to show which atoms the first image uses, with their weights, from largest to smallest weight in absolute value. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-3
+#| echo: false
+learnr2::question(
+  "Change the code to show which atoms the first image uses, with their weights, from largest to smallest weight in absolute value. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-3-answer
+#| echo: true
+X = load_digits().data / 16
+X_centered = X - X.mean(axis=0)
+coder = MiniBatchDictionaryLearning(n_components=36, alpha=2, transform_algorithm="lasso_cd",
+                                    transform_alpha=0.2, random_state=1)
+codes = coder.fit_transform(X_centered)
+first = pd.Series(codes[0]).loc[lambda s: s != 0]
+first.loc[first.abs().sort_values(ascending=False).index].round(3)
+```
+
+###
+
+The first image is mostly one atom, with a weight of about 1, plus several much smaller ones. The sparse coding encoder finds such a code not with a formula but by optimization, searching each image for the code that best trades reconstruction error against the L1 penalty.
+
+### Exercise 4
+
+Change the code to make three source signals at 2,000 evenly spaced times t from 0 to 8: sin(2t), the sign of sin(3t), and a sawtooth wave with period 1. Show the correlations among them and each one's excess kurtosis. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-4
+#| echo: false
+learnr2::question(
+  "Change the code to make three source signals at 2,000 evenly spaced times t from 0 to 8: sin(2t), the sign of sin(3t), and a sawtooth wave with period 1. Show the correlations among them and each one's excess kurtosis. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-4-answer
+#| echo: true
+t = np.linspace(0, 8, 2000)
+S = np.column_stack([np.sin(2 * t), np.sign(np.sin(3 * t)), signal.sawtooth(2 * np.pi * t)])
+names = ["sine", "square", "sawtooth"]
+print(pd.DataFrame(np.corrcoef(S.T), index=names, columns=names).round(3))
+pd.Series(stats.kurtosis(S), index=names).round(3)
+```
+
+###
+
+The three sources are nearly uncorrelated, and none is Gaussian: a Gaussian has excess kurtosis 0, while these range from -1.991 for the square wave to -1.2 for the sawtooth. They stand for the chapter's example of several people talking at once, each voice one source.
+
+### Exercise 5
+
+Change the code to mix the sources into three observed signals, x = A s, with the mixing matrix below, as three microphones in different places would. Show the correlations among the three observed signals. Render.
+
+```default
+A rows: (1.0, 1.0, 1.0), (0.5, 2.0, 1.0), (1.5, 1.0, 2.0)
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-5
+#| echo: false
+learnr2::question(
+  "Change the code to mix the sources into three observed signals, x = A s, with the mixing matrix below, as three microphones in different places would. Show the correlations among the three observed signals. Render. A rows: (1.0, 1.0, 1.0), (0.5, 2.0, 1.0), (1.5, 1.0, 2.0) In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-5-answer
+#| echo: true
+t = np.linspace(0, 8, 2000)
+S = np.column_stack([np.sin(2 * t), np.sign(np.sin(3 * t)), signal.sawtooth(2 * np.pi * t)])
+A = np.array([[1.0, 1.0, 1.0], [0.5, 2.0, 1.0], [1.5, 1.0, 2.0]])
+X = S @ A.T
+pd.DataFrame(np.corrcoef(X.T), index=["x1", "x2", "x3"], columns=["x1", "x2", "x3"]).round(3)
+```
+
+###
+
+Every observed signal carries all three sources, so the three are strongly correlated, from 0.785 to 0.959. The task of *independent component analysis* (ICA) is to undo the mixing without knowing A, by finding signals that are as independent of one another as possible.
+
+### Exercise 6
+
+Change the code to whiten the observed signals with PCA, keeping three components. Show the absolute correlation of each whitened component with each true source. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-6
+#| echo: false
+learnr2::question(
+  "Change the code to whiten the observed signals with PCA, keeping three components. Show the absolute correlation of each whitened component with each true source. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-6-answer
+#| echo: true
+t = np.linspace(0, 8, 2000)
+S = np.column_stack([np.sin(2 * t), np.sign(np.sin(3 * t)), signal.sawtooth(2 * np.pi * t)])
+A = np.array([[1.0, 1.0, 1.0], [0.5, 2.0, 1.0], [1.5, 1.0, 2.0]])
+X = S @ A.T
+whitened = PCA(n_components=3, whiten=True).fit_transform(X)
+pd.DataFrame(np.abs(np.corrcoef(whitened.T, S.T)[:3, 3:]),
+             index=["pc_1", "pc_2", "pc_3"], columns=["sine", "square", "sawtooth"]).round(3)
+```
+
+###
+
+The whitened components are uncorrelated, yet each is still a blend of sources, and no correlation is higher than 0.811. Uncorrelated is weaker than independent, so any rotation of the whitened signals would pass the PCA test equally well.
+
+### Exercise 7
+
+Change the code to unmix the observed signals with FastICA, three components, unit-variance whitening, and random state 1. Show the absolute correlation of each recovered signal with each true source. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-7
+#| echo: false
+learnr2::question(
+  "Change the code to unmix the observed signals with FastICA, three components, unit-variance whitening, and random state 1. Show the absolute correlation of each recovered signal with each true source. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-7-answer
+#| echo: true
+t = np.linspace(0, 8, 2000)
+S = np.column_stack([np.sin(2 * t), np.sign(np.sin(3 * t)), signal.sawtooth(2 * np.pi * t)])
+A = np.array([[1.0, 1.0, 1.0], [0.5, 2.0, 1.0], [1.5, 1.0, 2.0]])
+X = S @ A.T
+recovered = FastICA(n_components=3, whiten="unit-variance", random_state=1).fit_transform(X)
+pd.DataFrame(np.abs(np.corrcoef(recovered.T, S.T)[:3, 3:]),
+             index=["ica_1", "ica_2", "ica_3"], columns=["sine", "square", "sawtooth"]).round(3)
+```
+
+###
+
+Each recovered signal now matches exactly one source, with correlations of 0.997 to 0.999, though in a shuffled order. ICA picks the rotation of the whitened signals that makes them least Gaussian, and since a sum of independent signals is more Gaussian than its parts, that rotation pulls the sources apart.
+
+### Exercise 8
+
+Change the code to replace the sources with three columns of standard normal noise (seed 1), mix them with the same A, and unmix them with the same FastICA settings. Show the absolute correlations again. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-8
+#| echo: false
+learnr2::question(
+  "Change the code to replace the sources with three columns of standard normal noise (seed 1), mix them with the same A, and unmix them with the same FastICA settings. Show the absolute correlations again. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-8-answer
+#| echo: true
+A = np.array([[1.0, 1.0, 1.0], [0.5, 2.0, 1.0], [1.5, 1.0, 2.0]])
+G = np.random.default_rng(1).normal(size=(2000, 3))
+recovered = FastICA(n_components=3, whiten="unit-variance", random_state=1).fit_transform(G @ A.T)
+pd.DataFrame(np.abs(np.corrcoef(recovered.T, G.T)[:3, 3:]),
+             index=["ica_1", "ica_2", "ica_3"], columns=["source_1", "source_2", "source_3"]).round(3)
+```
+
+###
+
+With Gaussian sources ICA fails, and the best match for one source is only 0.731. Every rotation of independent Gaussians is again independent Gaussians, so the mixing matrix cannot be identified, which is why every kind of ICA needs non-Gaussian factors.
+
+### Exercise 9
+
+Change the code back to the three original sources and their FastICA recovery. Plot each true source and the recovered signal that matches it, flipped and rescaled to match, against time, with the pairs stacked apart. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-9
+#| echo: false
+learnr2::question(
+  "Change the code back to the three original sources and their FastICA recovery. Plot each true source and the recovered signal that matches it, flipped and rescaled to match, against time, with the pairs stacked apart. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-9-answer
+#| echo: true
+#| fig-alt: "Line plot of three source signals, a sine wave, a square wave, and a sawtooth wave, stacked one above another against time from 0 to 8, each with the recovered signal drawn over it. Each recovered signal lies almost exactly on its source."
+t = np.linspace(0, 8, 2000)
+S = np.column_stack([np.sin(2 * t), np.sign(np.sin(3 * t)), signal.sawtooth(2 * np.pi * t)])
+A = np.array([[1.0, 1.0, 1.0], [0.5, 2.0, 1.0], [1.5, 1.0, 2.0]])
+X = S @ A.T
+recovered = FastICA(n_components=3, whiten="unit-variance", random_state=1).fit_transform(X)
+corr = np.corrcoef(recovered.T, S.T)[:3, 3:]
+match = np.abs(corr).argmax(axis=0)
+
+fig, ax = plt.subplots()
+for j in range(3):
+    r = recovered[:, match[j]] * np.sign(corr[match[j], j]) * S[:, j].std()
+    ax.plot(t, S[:, j] - 3 * j, color="gray", linewidth=3)
+    ax.plot(t, r + S[:, j].mean() - 3 * j)
+plt.show()
+```
+
+###
+
+The recovered signals lie almost exactly on the sources. ICA cannot know a source's sign or scale, since a factor can be doubled and its column of A halved without changing x, so the plot flips and rescales each recovered signal before drawing it.
+
+### Exercise 10
+
+Finish the plot. Label each pair with its source's name. Add a title, a subtitle stating the main finding, axis labels, a legend for true and recovered signals, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Label each pair with its source's name. Add a title, a subtitle stating the main finding, axis labels, a legend for true and recovered signals, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: sparse-coding-and-independent-component-analysis-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of a sine wave, a square wave, and a sawtooth wave stacked against time from 0 to 8, each overlaid by the signal that independent component analysis recovered from three mixtures, showing that every recovered signal matches its source almost exactly, with correlations of 0.997 to 0.999."
+t = np.linspace(0, 8, 2000)
+S = np.column_stack([np.sin(2 * t), np.sign(np.sin(3 * t)), signal.sawtooth(2 * np.pi * t)])
+A = np.array([[1.0, 1.0, 1.0], [0.5, 2.0, 1.0], [1.5, 1.0, 2.0]])
+X = S @ A.T
+recovered = FastICA(n_components=3, whiten="unit-variance", random_state=1).fit_transform(X)
+corr = np.corrcoef(recovered.T, S.T)[:3, 3:]
+match = np.abs(corr).argmax(axis=0)
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for j, name in enumerate(["Sine", "Square", "Sawtooth"]):
+    r = recovered[:, match[j]] * np.sign(corr[match[j], j]) * S[:, j].std()
+    ax.plot(t, S[:, j] - 3 * j, color="#bbbbbb", linewidth=4, label="True source" if j == 0 else None)
+    ax.plot(t, r + S[:, j].mean() - 3 * j, color="#1f77b4", linewidth=1.2, label="Recovered by ICA" if j == 0 else None)
+    ax.text(8.1, -3 * j, name, va="center")
+ax.set_yticks([])
+ax.set_ylim(-7.6, 2.6)
+fig.suptitle("Three Sources and Their Recovery from Three Mixed Signals", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("ICA recovers every source almost exactly, up to sign and scale", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Time")
+ax.set_ylabel("Signal (stacked for display)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="upper center", ncol=2)
+fig.text(0.01, 0.01, "Source: simulated signals, 2,000 time points, mixed by a fixed 3 by 3 matrix, FastICA with random state 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The same method separates the electrical signals of the heart and eyes from those of the brain in recordings made at the scalp, which is a common use of ICA in neuroscience. In such work ICA is a tool for pulling apart signals that were mixed, rather than a model for generating data.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: sparse-coding-and-independent-component-analysis-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows a sine wave, a square wave, and a sawtooth wave stacked against time, each with the signal that independent component analysis recovered from three mixtures drawn over it. Every recovered signal matches its source almost exactly, once its sign and scale are fixed.
+
+###
+
+ICA has nonlinear relatives, such as nonlinear independent components estimation, or NICE, which stacks invertible maps whose likelihood can be computed exactly. Another variant learns groups of features that may depend on one another within a group but not across groups.
+
+## Summary
+
+This tutorial covered [Chapter 13: Linear Factor Models](https://www.deeplearningbook.org/contents/linear_factors.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, **Matplotlib**, and **scikit-learn** to simulate data from a linear factor model, compare probabilistic PCA with factor analysis, learn a sparse code for handwritten digits, and separate mixed signals with independent component analysis.
+
+For the code, see the [scikit-learn guide to decomposing signals into components](https://scikit-learn.org/stable/modules/decomposition.html), which covers every model in this tutorial.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `linear-factor-models` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your linear-factor-models repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/linear-factor-models/blob/main/work.qmd
+```
+
+###
+
+*Slow feature analysis*, another linear factor model in the chapter, looks for features of a time series that change as slowly as possible, on the idea that what matters in a scene changes more slowly than its pixels. A zebra crossing a picture flips a single pixel between black and white many times, while the fact that a zebra is present does not change at all.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/linear-factor-models/work.html
+```
+
+###
+
+Linear factor models often reconstruct data well and still produce poor samples, because their factorial prior combines random subsets of features that rarely make a believable example. That weakness drives the deeper models of the later chapters, starting with the autoencoders of Chapter 14.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "linear-factor-models")
+```

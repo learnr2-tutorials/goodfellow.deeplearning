@@ -1,0 +1,1342 @@
+---
+title: "Applications"
+subtitle: "Contrast normalization and whitening of handwritten digits, and n-gram language models of a Jane Austen novel."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 12
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import gzip
+import re
+from collections import Counter
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 12: Applications](https://www.deeplearningbook.org/contents/applications.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to normalize the contrast of handwritten digits, whiten them, and test a classifier on faded images, and then to build n-gram language models of a novel and measure their perplexity on text they never saw. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `applications`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Applications"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named applications. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Applications\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Deep learning rests on *connectionism*, the idea that a single unit is not intelligent but a great many of them working together can be. Large networks became practical on graphics processing units, whose many parallel cores and fast memory suit the big, uniform updates that training makes at every step.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `gzip`, `re`, `Counter` from `collections`, `numpy as np`, `pandas as pd`, and `matplotlib.pyplot as plt`. From `sklearn`, import `load_digits`, `PCA`, `LogisticRegression`, and `train_test_split`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports gzip, re, Counter from collections, numpy as np, pandas as pd, and matplotlib.pyplot as plt. From sklearn, import load_digits, PCA, LogisticRegression, and train_test_split. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import gzip
+import re
+from collections import Counter
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+```
+
+###
+
+Vision tasks have many input features per example, one per pixel, while language tasks have a vast number of possible values for each feature, one per word in the vocabulary. The chapter's point is that each kind of data still needs some methods of its own, even though the networks underneath are general.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `applications` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the applications repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+applications $ ls
+data  work.html  work.qmd
+```
+
+###
+
+The second topic uses the full text of Jane Austen's *Emma*, which this tutorial ships in its own `data/` folder. The book itself supplies no data, so the first topic uses the handwritten digits that come with **scikit-learn**, as the Linear Algebra tutorial did.
+
+## Preprocessing images
+
+Preprocessing puts every image into a standard form before a model sees it, so the model has less variation to learn. This section rescales the handwritten digits, normalizes their contrast, whitens them, and tests how a classifier copes when the images fade.
+
+### Exercise 1
+
+Start a new chunk that loads the **scikit-learn** handwritten digits as a matrix `X`, one row per image, with each pixel divided by 16 so it lies between 0 and 1. Show the shape of `X` and its smallest and largest values. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the scikit-learn handwritten digits as a matrix X, one row per image, with each pixel divided by 16 so it lies between 0 and 1. Show the shape of X and its smallest and largest values. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-1-answer
+#| echo: true
+X = load_digits().data / 16
+print(X.shape, X.min(), X.max())
+```
+
+###
+
+The chapter says the one preprocessing step that vision strictly needs is a common scale for every pixel, such as 0 to 1, since a model that sees some images on 0 to 1 and others on 0 to 255 will usually fail. The 1,797 digits, 8 by 8 pixels each, stand in here for the far larger photographs the chapter has in mind.
+
+### Exercise 2
+
+Change the code to compute each image's mean brightness and its contrast, the standard deviation of its 64 pixels. Summarize both across the 1,797 images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-2
+#| echo: false
+learnr2::question(
+  "Change the code to compute each image's mean brightness and its contrast, the standard deviation of its 64 pixels. Summarize both across the 1,797 images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-2-answer
+#| echo: true
+X = load_digits().data / 16
+pd.DataFrame({"mean": X.mean(axis=1), "contrast": X.std(axis=1)}).describe().round(3)
+```
+
+###
+
+In deep learning, *contrast* usually means the standard deviation of an image's pixels, which measures how far its bright parts are from its dark parts. Here it runs only from 0.302 to 0.441, since every digit began as a black-and-white scan, unlike photographs, whose contrast changes with shadow and glare.
+
+### Exercise 3
+
+Change the code to apply global contrast normalization to every image: subtract the image's mean, then divide by its contrast. Save the result as `G`, and show the smallest and largest mean, contrast, and length (L2 norm) of the images in `G`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-3
+#| echo: false
+learnr2::question(
+  "Change the code to apply global contrast normalization to every image: subtract the image's mean, then divide by its contrast. Save the result as G, and show the smallest and largest mean, contrast, and length (L2 norm) of the images in G. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-3-answer
+#| echo: true
+X = load_digits().data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+G = gcn(X)
+pd.DataFrame({
+    "mean": G.mean(axis=1),
+    "contrast": G.std(axis=1),
+    "length": np.linalg.norm(G, axis=1)
+}).agg(["min", "max"]).round(6) + 0.0
+```
+
+###
+
+*Global contrast normalization* (GCN) gives every image mean 0 and contrast 1, so every image now has length 8, the square root of its 64 pixels. GCN thus puts each example on the surface of a sphere, which helps a neural network, because networks respond more easily to a direction than to a distance along it.
+
+### Exercise 4
+
+Change the code to make a nearly blank image: 0.5 in every pixel plus normal noise with standard deviation 0.01 (seed 1). Show its contrast and the first digit's after GCN with λ = 0 and with λ = 0.01 added to the variance. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-4
+#| echo: false
+learnr2::question(
+  "Change the code to make a nearly blank image: 0.5 in every pixel plus normal noise with standard deviation 0.01 (seed 1). Show its contrast and the first digit's after GCN with λ = 0 and with λ = 0.01 added to the variance. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-4-answer
+#| echo: true
+X = load_digits().data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+blank = 0.5 + np.random.default_rng(1).normal(0, 0.01, size=(1, 64))
+pd.DataFrame({
+    "blank image": [gcn(blank, lam).std() for lam in (0, 0.01)],
+    "first digit": [gcn(X[:1], lam).std() for lam in (0, 0.01)]
+}, index=["lambda = 0", "lambda = 0.01"]).round(3)
+```
+
+###
+
+With λ = 0, GCN blows the blank image's faint noise up to contrast 1, the same as a real digit, though the noise carries no information. Adding a small λ to the variance, as the chapter suggests, keeps the noise faint at 0.085 and leaves the digit almost unchanged at 0.956.
+
+### Exercise 5
+
+In your own words, what is global contrast normalization?
+
+```{r}
+#| label: preprocessing-images-5
+#| echo: false
+learnr2::question(
+  "In your own words, what is global contrast normalization?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Global contrast normalization subtracts each image's mean pixel value and divides by the standard deviation of its pixels, so every image ends up with the same brightness and the same contrast. A small λ added to the variance stops it from amplifying the noise in nearly blank images.
+
+###
+
+*Local contrast normalization* does the same within a small window around each pixel, so that edges stand out even in the dark half of a scene. It needs λ even more than GCN does, since a small window is far more likely to be nearly constant.
+
+### Exercise 6
+
+Change the code to project `G` onto its first 20 principal components, then whiten the result by rescaling each component to standard deviation 1. Show the standard deviation of the first five components before and after whitening. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-6
+#| echo: false
+learnr2::question(
+  "Change the code to project G onto its first 20 principal components, then whiten the result by rescaling each component to standard deviation 1. Show the standard deviation of the first five components before and after whitening. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-6-answer
+#| echo: true
+X = load_digits().data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+G = gcn(X)
+pd.DataFrame({
+    "before": PCA(n_components=20).fit_transform(G).std(axis=0, ddof=1),
+    "after": PCA(n_components=20, whiten=True).fit_transform(G).std(axis=0, ddof=1)
+}).head().round(3)
+```
+
+###
+
+*Whitening*, also called *sphering*, gives every principal component the same variance, so a Gaussian fitted to the data has round contours. Despite its name, sphering is not GCN: GCN moves each image onto a spherical shell, while whitening reshapes the whole cloud of images.
+
+### Exercise 7
+
+Change the code to split the digits into training and test sets, holding out a quarter of the images with random state 1. Fit one logistic regression to the raw training pixels and another to their GCN versions, and show each one's test accuracy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-7
+#| echo: false
+learnr2::question(
+  "Change the code to split the digits into training and test sets, holding out a quarter of the images with random state 1. Fit one logistic regression to the raw training pixels and another to their GCN versions, and show each one's test accuracy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-7-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+X_train, X_test, y_train, y_test = train_test_split(X, digits.target, test_size=0.25, random_state=1)
+raw = LogisticRegression(max_iter=1000).fit(X_train, y_train)
+normalized = LogisticRegression(max_iter=1000).fit(gcn(X_train), y_train)
+pd.Series({
+    "raw": raw.score(X_test, y_test),
+    "gcn": normalized.score(gcn(X_test), y_test)
+}).round(3)
+```
+
+###
+
+Both models classify about 98% of the 450 test digits correctly, so GCN neither helps nor hurts when every image was made the same way. The chapter says preprocessing of this kind earns its place by removing variation that a designer knows is irrelevant to the task, such as the lighting of a scene.
+
+### Exercise 8
+
+Change the code to fade every test image toward gray, replacing each pixel x with 0.3 x + 0.7 × 0.5, which keeps 30% of the contrast. Show both models' accuracy on the faded test images, giving the GCN model their GCN versions. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-8
+#| echo: false
+learnr2::question(
+  "Change the code to fade every test image toward gray, replacing each pixel x with 0.3 x + 0.7 × 0.5, which keeps 30% of the contrast. Show both models' accuracy on the faded test images, giving the GCN model their GCN versions. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-8-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+X_train, X_test, y_train, y_test = train_test_split(X, digits.target, test_size=0.25, random_state=1)
+raw = LogisticRegression(max_iter=1000).fit(X_train, y_train)
+normalized = LogisticRegression(max_iter=1000).fit(gcn(X_train), y_train)
+faded = 0.3 * X_test + 0.7 * 0.5
+pd.Series({
+    "raw": raw.score(faded, y_test),
+    "gcn": normalized.score(gcn(faded), y_test)
+}).round(3)
+```
+
+###
+
+Fading cuts the raw model's accuracy from 0.978 to 0.676, while the GCN model keeps its 0.976, because subtracting the mean and dividing by the contrast undo the fade exactly. A linear model on raw pixels has no way to know that a faint gray digit and a sharp black one are the same.
+
+### Exercise 9
+
+Change the code to repeat the comparison for kept contrast from 1.0 down to 0.1, in steps of 0.1. Add a third model, trained and tested with GCN using λ = 0.01. Save the accuracies as `results`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: preprocessing-images-9
+#| echo: false
+learnr2::question(
+  "Change the code to repeat the comparison for kept contrast from 1.0 down to 0.1, in steps of 0.1. Add a third model, trained and tested with GCN using λ = 0.01. Save the accuracies as results. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-9-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+X_train, X_test, y_train, y_test = train_test_split(X, digits.target, test_size=0.25, random_state=1)
+raw = LogisticRegression(max_iter=1000).fit(X_train, y_train)
+normalized = LogisticRegression(max_iter=1000).fit(gcn(X_train), y_train)
+regularized = LogisticRegression(max_iter=1000).fit(gcn(X_train, lam=0.01), y_train)
+kept = np.round(np.arange(1.0, 0.05, -0.1), 1)
+results = pd.DataFrame({
+    "kept": kept,
+    "raw": [raw.score(c * X_test + (1 - c) * 0.5, y_test) for c in kept],
+    "gcn": [normalized.score(gcn(c * X_test + (1 - c) * 0.5), y_test) for c in kept],
+    "gcn_lambda": [regularized.score(gcn(c * X_test + (1 - c) * 0.5, lam=0.01), y_test) for c in kept]
+})
+results.round(3)
+```
+
+###
+
+Regularized GCN holds up until about a third of the contrast is left and then falls to 0.502 at 0.1, where an image's variance is so small that λ dominates the divisor. That is λ doing what it was designed to do, since it treats a badly faded digit much like the nearly blank image of Exercise 4.
+
+### Exercise 10
+
+Change the code to plot test accuracy against the share of contrast kept, with one line for each model. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: preprocessing-images-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot test accuracy against the share of contrast kept, with one line for each model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-10-answer
+#| echo: true
+#| fig-alt: "Line plot of test accuracy against the share of contrast kept, from 0.1 to 1.0, with lines for raw pixels, GCN, and GCN with lambda 0.01. The GCN line is flat near the top, the raw line falls steeply to about 0.2, and the regularized line drops only at the lowest contrast."
+digits = load_digits()
+X = digits.data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+X_train, X_test, y_train, y_test = train_test_split(X, digits.target, test_size=0.25, random_state=1)
+raw = LogisticRegression(max_iter=1000).fit(X_train, y_train)
+normalized = LogisticRegression(max_iter=1000).fit(gcn(X_train), y_train)
+regularized = LogisticRegression(max_iter=1000).fit(gcn(X_train, lam=0.01), y_train)
+kept = np.round(np.arange(1.0, 0.05, -0.1), 1)
+results = pd.DataFrame({
+    "kept": kept,
+    "raw": [raw.score(c * X_test + (1 - c) * 0.5, y_test) for c in kept],
+    "gcn": [normalized.score(gcn(c * X_test + (1 - c) * 0.5), y_test) for c in kept],
+    "gcn_lambda": [regularized.score(gcn(c * X_test + (1 - c) * 0.5, lam=0.01), y_test) for c in kept]
+})
+
+fig, ax = plt.subplots()
+for column in ["raw", "gcn", "gcn_lambda"]:
+    ax.plot(results["kept"], results[column], marker="o", label=column)
+ax.legend()
+plt.show()
+```
+
+###
+
+The three lines start together at full contrast and part as the digits fade. The raw model falls fastest, while plain GCN does not move at all.
+
+### Exercise 11
+
+Finish the plot. Show both axes as percentages. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: preprocessing-images-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show both axes as percentages. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: preprocessing-images-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot of test accuracy on 450 faded handwritten digits against the percentage of contrast kept, from 10 to 100 percent, showing that global contrast normalization keeps accuracy near 98 percent however faded the digits are, while the model on raw pixels falls to about 21 percent and the regularized version to about 50 percent at 10 percent contrast."
+from matplotlib.ticker import PercentFormatter
+
+digits = load_digits()
+X = digits.data / 16
+
+def gcn(X, lam=0, eps=1e-8):
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered / np.maximum(eps, np.sqrt(lam + (centered ** 2).mean(axis=1, keepdims=True)))
+
+X_train, X_test, y_train, y_test = train_test_split(X, digits.target, test_size=0.25, random_state=1)
+raw = LogisticRegression(max_iter=1000).fit(X_train, y_train)
+normalized = LogisticRegression(max_iter=1000).fit(gcn(X_train), y_train)
+regularized = LogisticRegression(max_iter=1000).fit(gcn(X_train, lam=0.01), y_train)
+kept = np.round(np.arange(1.0, 0.05, -0.1), 1)
+results = pd.DataFrame({
+    "kept": kept,
+    "raw": [raw.score(c * X_test + (1 - c) * 0.5, y_test) for c in kept],
+    "gcn": [normalized.score(gcn(c * X_test + (1 - c) * 0.5), y_test) for c in kept],
+    "gcn_lambda": [regularized.score(gcn(c * X_test + (1 - c) * 0.5, lam=0.01), y_test) for c in kept]
+})
+
+labels = {"raw": "Raw pixels", "gcn": "Global contrast normalization", "gcn_lambda": "GCN with lambda = 0.01"}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for column, label in labels.items():
+    ax.plot(results["kept"], results[column], marker="o", linewidth=2, label=label)
+ax.xaxis.set_major_formatter(PercentFormatter(1))
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Test Accuracy on Faded Digits by Preprocessing", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Global contrast normalization keeps accuracy near 98% however faded the digits are", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Contrast kept after fading toward gray")
+ax.set_ylabel("Test accuracy")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: scikit-learn handwritten digits, 450 test images held out with random state 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The model on raw pixels learned what a digit looks like at one brightness and one contrast, so it breaks as soon as either changes. GCN removes that variation before the model sees it, which is the chapter's case for preprocessing that puts every example into a canonical form.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: preprocessing-images-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the test accuracy of three classifiers on handwritten digits faded toward gray, against how much of their contrast is kept. The model with global contrast normalization stays near 98% at every level, while the model on raw pixels falls to about 21% and the regularized version drops only at the faintest level.
+
+###
+
+When both the dataset and the model are large, the chapter notes, such preprocessing is often unnecessary, because the model can learn which variation to ignore. AlexNet, which classified ImageNet photographs, used a single preprocessing step, subtracting each pixel's mean over the training images.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add contrast normalization of handwritten digits
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: preprocessing-images-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add contrast normalization of handwritten digits In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+applications $ git log --oneline -3
+5c2d9e1 Add contrast normalization of handwritten digits
+a71f03b Initial setup with work.qmd and .gitignore
+```
+
+###
+
+*Dataset augmentation* is a kind of preprocessing that touches only the training set, adding shifted, rotated, or recolored copies of each image, and it lowers the generalization error of most vision models. A related trick at test time shows the model several crops of the same image and lets them vote, which acts as an ensemble.
+
+## Language models
+
+A language model gives a probability to every sequence of words, and the earliest successful ones simply count how often short sequences occur. This section builds such models from Jane Austen's *Emma* and measures how well each predicts the part of the novel it never saw.
+
+### Exercise 1
+
+Download the file at the URL below into your `data` directory.
+
+```default
+https://github.com/learnr2-tutorials/goodfellow.deeplearning/raw/refs/heads/main/inst/tutorials/applications/data/emma.txt.gz
+```
+
+In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: language-models-1
+#| echo: false
+learnr2::question(
+  "Download the file at the URL below into your data directory. https://github.com/learnr2-tutorials/goodfellow.deeplearning/raw/refs/heads/main/inst/tutorials/applications/data/emma.txt.gz In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+applications $ ls data
+emma.txt.gz
+```
+
+###
+
+Jane Austen published *Emma* in 1815, so it is in the public domain, and [Project Gutenberg](https://www.gutenberg.org/ebooks/158) offers it as eBook 158. This copy leaves out Project Gutenberg's header and license and is compressed with gzip, which shrinks it from 0.9 MB to 0.3 MB.
+
+### Exercise 2
+
+Start a new chunk that reads `data/emma.txt.gz` into one string, `text`. Show how many characters it holds and its first 200 characters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/emma.txt.gz into one string, text. Show how many characters it holds and its first 200 characters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-2-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+print(len(text))
+print(text[:200])
+```
+
+###
+
+The file holds 880,425 characters, starting with the title, the author, and a table of contents. Python's **[gzip](https://docs.python.org/3/library/gzip.html)** module unpacks the file as it reads, so the compressed copy never has to be expanded on disk.
+
+### Exercise 3
+
+Change the code to split `text` into a list of lowercase words, `words`, keeping only runs of letters. Show the number of words, the number of distinct words, and the 10 most common words. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-3
+#| echo: false
+learnr2::question(
+  "Change the code to split text into a list of lowercase words, words, keeping only runs of letters. Show the number of words, the number of distinct words, and the 10 most common words. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-3-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+print(len(words), len(set(words)))
+Counter(words).most_common(10)
+```
+
+###
+
+A *language model* gives a probability to any sequence of *tokens*, which here are words, though a token can also be a character or a byte. The novel's 162,099 words use only 7,094 distinct ones, and the 10 most common, such as "to" and "the," make up 22% of the text.
+
+### Exercise 4
+
+Change the code to keep the first 80% of `words` as `train` and the rest as `test`. Count the test words that never appear in `train`, as a number and as a share of `test`, and show the five most common of them. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-4
+#| echo: false
+learnr2::question(
+  "Change the code to keep the first 80% of words as train and the rest as test. Count the test words that never appear in train, as a number and as a share of test, and show the five most common of them. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-4-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+seen = set(train)
+unseen = [w for w in test if w not in seen]
+print(len(train), len(test), len(unseen), round(len(unseen) / len(test), 4))
+Counter(unseen).most_common(5)
+```
+
+###
+
+A model built by counting gives these 735 test words, 2.27% of the test set, probability 0. A single zero makes the log-likelihood of the whole test set minus infinity, one of the two catastrophes the chapter warns about.
+
+### Exercise 5
+
+Change the code to replace every word that appears fewer than two times in `train` with `"<unk>"`, in both `train` and `test`. Save the results as `train_unk` and `test_unk`. Show the vocabulary size, counting `"<unk>"`, and the share of each list that is `"<unk>"`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-5
+#| echo: false
+learnr2::question(
+  "Change the code to replace every word that appears fewer than two times in train with \"<unk>\", in both train and test. Save the results as train_unk and test_unk. Show the vocabulary size, counting \"<unk>\", and the share of each list that is \"<unk>\". Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-5-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+print(len(set(train_unk)))
+print(round(train_unk.count("<unk>") / len(train_unk), 4), round(test_unk.count("<unk>") / len(test_unk), 4))
+```
+
+###
+
+The vocabulary shrinks from 7,094 words to 3,904 tokens, and an unseen test word now gets the probability the model learned for rare training words. The test text has nearly twice the training text's share of `<unk>`, which is a first sign that held-out text is harder to predict.
+
+### Exercise 6
+
+Change the code to fit a unigram model, which gives each token its share of `train_unk`. Compute its perplexity on `test_unk`, the exponential of the average negative log probability of the test tokens. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-6
+#| echo: false
+learnr2::question(
+  "Change the code to fit a unigram model, which gives each token its share of train_unk. Compute its perplexity on test_unk, the exponential of the average negative log probability of the test tokens. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-6-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+unigram = Counter(train_unk)
+log_p = np.log([unigram[w] / len(train_unk) for w in test_unk])
+round(float(np.exp(-log_p.mean())), 1)
+```
+
+###
+
+*Perplexity* is the number of equally likely words a model is in effect choosing among, so 394.6 means the unigram model is about as unsure as a pick from 395 words. Lower is better, and a model that always knew the next word would score 1.
+
+### Exercise 7
+
+Change the code to count every pair of adjacent tokens in `train_unk`. Show how many of the adjacent pairs in `test_unk` never occur in training, as a number and as a share of all the test pairs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-7
+#| echo: false
+learnr2::question(
+  "Change the code to count every pair of adjacent tokens in train_unk. Show how many of the adjacent pairs in test_unk never occur in training, as a number and as a share of all the test pairs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-7-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+bigrams = Counter(zip(train_unk, train_unk[1:]))
+missing = [pair not in bigrams for pair in zip(test_unk, test_unk[1:])]
+print(sum(missing), round(float(np.mean(missing)), 4))
+```
+
+###
+
+A *bigram* model predicts each token from the one before it, by dividing the count of the pair by the count of its first token, so it gives all 8,777 of these pairs probability 0. Since 27.1% of the test pairs are missing, a bigram model built only from counts cannot score the test text at all.
+
+### Exercise 8
+
+Change the code to measure how sparse the counts become as sequences grow. For n from 1 to 5, show the number of distinct n-grams in `train_unk` and the share of the n-grams in `test_unk` that also occur in training. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-8
+#| echo: false
+learnr2::question(
+  "Change the code to measure how sparse the counts become as sequences grow. For n from 1 to 5, show the number of distinct n-grams in train_unk and the share of the n-grams in test_unk that also occur in training. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-8-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+
+def ngrams(tokens, n):
+    return Counter(zip(*(tokens[i:] for i in range(n))))
+
+counts = {n: ngrams(train_unk, n) for n in range(1, 6)}
+pd.DataFrame({
+    "n": range(1, 6),
+    "distinct_in_train": [len(counts[n]) for n in range(1, 6)],
+    "test_share_seen": [np.mean([g in counts[n] for g in zip(*(test_unk[i:] for i in range(n)))]) for n in range(1, 6)]
+}).round(4)
+```
+
+###
+
+An *n-gram* is a run of n consecutive tokens, and with 3,904 tokens there are 3,904 to the power n possible n-grams, more than 15 million pairs already, against 51,880 distinct pairs in the training text. Training contains 72.9% of the test pairs but only 5.36% of the test 4-grams and 0.91% of the test 5-grams, which is the curse of dimensionality that the chapter says makes n-gram models so hard to fit.
+
+### Exercise 9
+
+Change the code to add one to every count, the simplest smoothing. For n from 1 to 5, fit the add-one model that predicts each token from the n − 1 before it. Show its perplexity on `train_unk` and `test_unk`, saved as `results`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-9
+#| echo: false
+learnr2::question(
+  "Change the code to add one to every count, the simplest smoothing. For n from 1 to 5, fit the add-one model that predicts each token from the n − 1 before it. Show its perplexity on train_unk and test_unk, saved as results. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-9-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+V = len(set(train_unk))
+
+def ngrams(tokens, n):
+    return Counter(zip(*(tokens[i:] for i in range(n))))
+
+counts = {0: Counter({(): len(train_unk)})} | {n: ngrams(train_unk, n) for n in range(1, 6)}
+
+def add_one(tokens, n):
+    grams = zip(*(tokens[i:] for i in range(n)))
+    p = np.array([(counts[n][g] + 1) / (counts[n - 1][g[:-1]] + V) for g in grams])
+    return np.exp(-np.log(p).mean())
+
+results = pd.DataFrame({
+    "n": range(1, 6),
+    "add_one_train": [add_one(train_unk, n) for n in range(1, 6)],
+    "add_one_test": [add_one(test_unk, n) for n in range(1, 6)]
+})
+results.round(1)
+```
+
+###
+
+*Smoothing* moves probability from the n-grams seen in training to those that were not, and adding one to every count acts as if each of the 3,904 possible next tokens had been seen once more after every context. That is far too much for a sparse table, so held-out perplexity gets worse with every order above the unigram, from 396.2 to 3,875.6.
+
+### Exercise 10
+
+Change the code to add two columns for interpolation, below, a different smoothing in which each order mixes its own counted estimate with the order beneath it. Show the training and test perplexity for n from 1 to 5. Render.
+
+```default
+order 1: the add-one unigram
+order n: 0.5 × (count of the n-gram / count of its context) + 0.5 × order n − 1
+         when the context never occurs in train_unk, use order n − 1 alone
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: language-models-10
+#| echo: false
+learnr2::question(
+  "Change the code to add two columns for interpolation, below, a different smoothing in which each order mixes its own counted estimate with the order beneath it. Show the training and test perplexity for n from 1 to 5. Render. order 1: the add-one unigram order n: 0.5 × (count of the n-gram / count of its context) + 0.5 × order n − 1 when the context never occurs in train_unk, use order n − 1 alone In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-10-answer
+#| echo: true
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+V = len(set(train_unk))
+
+def ngrams(tokens, n):
+    return Counter(zip(*(tokens[i:] for i in range(n))))
+
+counts = {0: Counter({(): len(train_unk)})} | {n: ngrams(train_unk, n) for n in range(1, 6)}
+
+def add_one(tokens, n):
+    grams = zip(*(tokens[i:] for i in range(n)))
+    p = np.array([(counts[n][g] + 1) / (counts[n - 1][g[:-1]] + V) for g in grams])
+    return np.exp(-np.log(p).mean())
+
+def interpolated(tokens, n):
+    probs = []
+    for i in range(n - 1, len(tokens)):
+        p = (counts[1][(tokens[i],)] + 1) / (len(train_unk) + V)
+        for m in range(2, n + 1):
+            context = tuple(tokens[i - m + 1:i])
+            if counts[m - 1][context] > 0:
+                p = 0.5 * counts[m][context + (tokens[i],)] / counts[m - 1][context] + 0.5 * p
+        probs.append(p)
+    return np.exp(-np.log(probs).mean())
+
+results = pd.DataFrame({
+    "n": range(1, 6),
+    "add_one_train": [add_one(train_unk, n) for n in range(1, 6)],
+    "add_one_test": [add_one(test_unk, n) for n in range(1, 6)],
+    "interpolated_train": [interpolated(train_unk, n) for n in range(1, 6)],
+    "interpolated_test": [interpolated(test_unk, n) for n in range(1, 6)]
+})
+results.round(1)
+```
+
+###
+
+Mixing orders lets the higher orders add detail wherever the training text has seen the context, while the lower orders fill the gaps, and test perplexity falls to 180.9 for bigrams. Beyond that it climbs again, while training perplexity drops to 1.4 at n = 5, because the counts of five-word sequences nearly memorize the training text.
+
+### Exercise 11
+
+Change the code to plot perplexity against n, with one line for add-one smoothing on the test text and one each for interpolation on the training and test text. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: language-models-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot perplexity against n, with one line for add-one smoothing on the test text and one each for interpolation on the training and test text. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-11-answer
+#| echo: true
+#| fig-alt: "Line plot of perplexity against n from 1 to 5, with lines for add-one smoothing on the test text, rising steeply toward 4,000, and for interpolation on the training and test text, which both sit far lower."
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+V = len(set(train_unk))
+
+def ngrams(tokens, n):
+    return Counter(zip(*(tokens[i:] for i in range(n))))
+
+counts = {0: Counter({(): len(train_unk)})} | {n: ngrams(train_unk, n) for n in range(1, 6)}
+
+def add_one(tokens, n):
+    grams = zip(*(tokens[i:] for i in range(n)))
+    p = np.array([(counts[n][g] + 1) / (counts[n - 1][g[:-1]] + V) for g in grams])
+    return np.exp(-np.log(p).mean())
+
+def interpolated(tokens, n):
+    probs = []
+    for i in range(n - 1, len(tokens)):
+        p = (counts[1][(tokens[i],)] + 1) / (len(train_unk) + V)
+        for m in range(2, n + 1):
+            context = tuple(tokens[i - m + 1:i])
+            if counts[m - 1][context] > 0:
+                p = 0.5 * counts[m][context + (tokens[i],)] / counts[m - 1][context] + 0.5 * p
+        probs.append(p)
+    return np.exp(-np.log(probs).mean())
+
+results = pd.DataFrame({
+    "n": range(1, 6),
+    "add_one_test": [add_one(test_unk, n) for n in range(1, 6)],
+    "interpolated_train": [interpolated(train_unk, n) for n in range(1, 6)],
+    "interpolated_test": [interpolated(test_unk, n) for n in range(1, 6)]
+})
+
+fig, ax = plt.subplots()
+for column in ["add_one_test", "interpolated_train", "interpolated_test"]:
+    ax.plot(results["n"], results[column], marker="o", label=column)
+ax.legend()
+plt.show()
+```
+
+###
+
+Add-one smoothing climbs so high that it squashes the other two lines against the bottom of the plot. A log scale on the vertical axis would show all three, since perplexities here run from about 1 to about 4,000.
+
+### Exercise 12
+
+Finish the plot. Put perplexity on a log scale and show n as whole numbers. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: language-models-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Put perplexity on a log scale and show n as whole numbers. Add a title, a subtitle stating the main finding, axis labels, readable legend labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: language-models-12-answer
+#| echo: true
+#| fig-alt: "Finished line plot of perplexity, on a log scale, against the n-gram order from 1 to 5 for models of Emma, showing that held-out perplexity is lowest for interpolated bigrams, at about 181, and rises for longer contexts, while training perplexity falls toward 1 and add-one smoothing rises to almost 3,900 on held-out text."
+with gzip.open("data/emma.txt.gz", "rt", encoding="utf-8") as f:
+    text = f.read()
+words = re.findall(r"[a-z]+", text.lower())
+cut = int(0.8 * len(words))
+train, test = words[:cut], words[cut:]
+counts_train = Counter(train)
+train_unk = [w if counts_train[w] >= 2 else "<unk>" for w in train]
+test_unk = [w if counts_train[w] >= 2 else "<unk>" for w in test]
+V = len(set(train_unk))
+
+def ngrams(tokens, n):
+    return Counter(zip(*(tokens[i:] for i in range(n))))
+
+counts = {0: Counter({(): len(train_unk)})} | {n: ngrams(train_unk, n) for n in range(1, 6)}
+
+def add_one(tokens, n):
+    grams = zip(*(tokens[i:] for i in range(n)))
+    p = np.array([(counts[n][g] + 1) / (counts[n - 1][g[:-1]] + V) for g in grams])
+    return np.exp(-np.log(p).mean())
+
+def interpolated(tokens, n):
+    probs = []
+    for i in range(n - 1, len(tokens)):
+        p = (counts[1][(tokens[i],)] + 1) / (len(train_unk) + V)
+        for m in range(2, n + 1):
+            context = tuple(tokens[i - m + 1:i])
+            if counts[m - 1][context] > 0:
+                p = 0.5 * counts[m][context + (tokens[i],)] / counts[m - 1][context] + 0.5 * p
+        probs.append(p)
+    return np.exp(-np.log(probs).mean())
+
+results = pd.DataFrame({
+    "n": range(1, 6),
+    "add_one_test": [add_one(test_unk, n) for n in range(1, 6)],
+    "interpolated_train": [interpolated(train_unk, n) for n in range(1, 6)],
+    "interpolated_test": [interpolated(test_unk, n) for n in range(1, 6)]
+})
+
+labels = {
+    "add_one_test": "Add-one smoothing, held-out text",
+    "interpolated_test": "Interpolation, held-out text",
+    "interpolated_train": "Interpolation, training text"
+}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for column, label in labels.items():
+    ax.plot(results["n"], results[column], marker="o", linewidth=2, label=label)
+ax.set_yscale("log")
+ax.set_xticks(range(1, 6))
+fig.suptitle("Perplexity of n-gram Models of Emma by Order", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("One word of context predicts held-out text best, while longer contexts memorize", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("n, the number of tokens in each n-gram")
+ax.set_ylabel("Perplexity (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: Jane Austen, Emma (1815), Project Gutenberg eBook 158, first 80% of words for training", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The gap between the two interpolation lines is overfitting: longer contexts fit the training text ever more closely and generalize ever worse. The chapter calls an n-gram model a kind of nearest-neighbor lookup, which can learn from a context only when the very same words appeared in training.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: language-models-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the perplexity of n-gram models of *Emma*, on a log scale, for n from 1 to 5. Interpolated models predict the held-out text best at n = 2, about 181, and get worse after that, while their training perplexity falls toward 1 and add-one smoothing gets steadily worse on held-out text.
+
+###
+
+*Neural language models* get past this limit by giving each word a learned *word embedding*, a vector that puts words used in similar contexts close together. A model that has seen "the dog ran" can then share what it learned with "the cat ran," which a table of counts never could.
+
+## Summary
+
+This tutorial covered [Chapter 12: Applications](https://www.deeplearningbook.org/contents/applications.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, and **scikit-learn** to normalize the contrast of handwritten digits, whiten them, and test a classifier on faded images, and then to build n-gram language models of a novel and measure their perplexity on text they never saw.
+
+For smoothing methods beyond the two here, the chapter points to the review by Stanley Chen and Joshua Goodman (1999). For the code, see the [scikit-learn guide to preprocessing data](https://scikit-learn.org/stable/modules/preprocessing.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `applications` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your applications repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/applications/blob/main/work.qmd
+```
+
+###
+
+Speech recognition followed the same path as language modeling: Gaussian mixtures and hidden Markov models held the field for decades until deep networks replaced them. On the TIMIT benchmark, deep networks lowered the error in recognizing phonemes from about 26% to 20.7%, and a deep LSTM later brought it to 17.7%.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/applications/work.html
+```
+
+###
+
+This chapter closes Part II of the book, on the deep networks that work well when labeled data are plentiful. Part III, which begins with Chapter 13 on linear factor models, turns to research on learning from less labeled data.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "applications")
+```
