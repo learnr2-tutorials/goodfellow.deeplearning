@@ -1,13 +1,14 @@
 # goodfellow.deeplearning: Tutorials for Deep Learning
 
-Collection of tutorials, one per chapter, accompanying 'Deep Learning'
-(2016) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. Students
-work through the linear algebra, probability, information theory, and
-numerical computation behind deep learning, then feedforward,
-convolutional, and recurrent networks, regularization, optimization, and
-the book's research topics, in Python with 'NumPy', 'pandas',
-'Matplotlib', 'scikit-learn', and 'PyTorch', using AI to build an
-analysis in their own Quarto document. Built with the 'learnr2' package.
+Collection of 20 tutorials, one per chapter, accompanying 'Deep
+Learning' (2016) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville.
+Students work through the linear algebra, probability, information
+theory, and numerical computation behind deep learning, then
+feedforward, convolutional, and recurrent networks, regularization,
+optimization, and the book's research topics, in Python with 'NumPy',
+'pandas', 'Matplotlib', 'scikit-learn', and 'PyTorch', using AI to build
+an analysis in their own Quarto document. Built with the 'learnr2'
+package.
 
 ## See also
 

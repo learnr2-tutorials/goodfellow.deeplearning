@@ -35,7 +35,7 @@
 <div id="plan-goodfellowdeeplearning" class="section level1">
 
 <p>One tutorial per chapter of <em>Deep Learning</em> (2016), in the book’s order, 20 in all. <code>ordering</code> is the chapter number. Read <code>PROJECT-GUIDE.md</code> before writing any of them, and copy the reference tutorial, <code>inst/tutorials/linear-algebra/</code>.</p>
-<p>Status: <strong>written</strong> means the tutorial exists and passes the static check; <strong>planned</strong> means only this row exists.</p>
+<p>Status: <strong>written</strong> means the tutorial exists and passes the static check; <strong>planned</strong> means only this row exists. All 20 are written. The table records the plan; <em>Where the tutorials depart from the plan</em>, below it, records what was written instead.</p>
 <p>The book has no code and almost no data. Every topic below therefore works either the chapter’s own example, regenerated with a seed given in the prompt, or a small dataset that ships with <strong>scikit-learn</strong> (<code>load_digits()</code>, <code>load_iris()</code>, <code>load_breast_cancer()</code>, <code>load_diabetes()</code>), which needs no download. Where a topic needs a file, the row says where it comes from; it ships once, in the <code>data/</code> of the first tutorial that uses it. A topic must end on a finding not already listed under <em>Discoveries already made</em> in <code>PROJECT-GUIDE.md</code>.</p>
 <p><strong>PyTorch</strong> (CPU) appears only where a trained network is the point: Chapters 6, 7, 9, 10, 14, and 20. Everything else is <strong>NumPy</strong>, <strong>SciPy</strong>, and <strong>scikit-learn</strong>. Every tutorial must run all its Python in well under 15 seconds on a CI runner; <code>tools/run_chunks.py</code> reports the total.</p>
 <div class="section level2">
@@ -59,7 +59,7 @@
 <strong>Representations matter.</strong> Two classes on concentric rings, simulated (seed 1) after the chapter’s Figure 1.1; a linear classifier (<strong>scikit-learn</strong> logistic regression) fails in Cartesian coordinates and succeeds in polar ones. Ends on accuracy or decision regions in both coordinate systems.</td>
 <td>
 <strong>The first wave of linear models.</strong> Fisher’s iris (<code>load_iris()</code>, two species): a perceptron and an ADALINE trained by stochastic gradient descent, written in <strong>NumPy</strong>, then the XOR inputs that no linear model can separate. Ends on training error by epoch. Drops carry the chapter’s history (three waves, dataset and network growth, ImageNet top-5 error from 26.1% to 15.3% to 3.6%).</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>2</td>
 <td><code>linear-algebra</code></td>
 <td>Linear Algebra</td>
@@ -86,7 +86,7 @@
 <strong>Overflow, underflow and conditioning.</strong> The chapter’s softmax example: inputs of size 1,000 overflow, and subtracting the maximum fixes it; log-sum-exp; the condition number of small matrices, linked back to the Hilbert matrices of Chapter 2 (made-up and computed numbers).</td>
 <td>
 <strong>Gradient-based optimization.</strong> The chapter’s Section 4.5 example, minimizing ½‖Ax − b‖² for a simulated A and b (seed 1): gradient descent at several step sizes, Newton’s method in one step, and the constrained version xᵀx ≤ 1 by the KKT conditions. Ends on loss by iteration for each step size, with the largest step diverging.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>5</td>
 <td><code>machine-learning-basics</code></td>
 <td>Machine Learning Basics</td>
@@ -95,7 +95,7 @@
 <strong>Capacity, overfitting and regularization.</strong> The chapter’s Figure 5.2 setup regenerated (seed 1): a quadratic truth, polynomial fits of increasing degree, training and test error against capacity, then weight decay (Figure 5.5) at several strengths, with a validation set to pick it.</td>
 <td>
 <strong>Estimators, bias and variance.</strong> The chapter’s own estimators by simulation (seed 1): the Bernoulli mean, the Gaussian sample variance with divisor m versus m − 1, and maximum likelihood as minimizing cross-entropy; stochastic gradient descent for linear regression on <code>load_diabetes()</code>. Ends on bias and variance against sample size.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>6</td>
 <td><code>feedforward-networks</code></td>
 <td>Deep Feedforward Networks</td>
@@ -104,7 +104,7 @@
 <strong>Learning XOR.</strong> The chapter’s exact XOR network (its W, c, w, and b) checked in <strong>NumPy</strong>, then a linear model that fails and a two-unit ReLU network trained with <strong>PyTorch</strong> (seed 1) that succeeds.</td>
 <td>
 <strong>Back-propagation and hidden units.</strong> Gradients of a small network by hand-coded back-propagation versus <strong>PyTorch</strong> autograd versus finite differences; ReLU, logistic sigmoid, and tanh hidden units compared on <code>load_digits()</code>. Ends on validation accuracy by hidden-unit type or width.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>7</td>
 <td><code>regularization</code></td>
 <td>Regularization for Deep Learning</td>
@@ -113,7 +113,7 @@
 <strong>Parameter norm penalties.</strong> L2 and L1 penalties on linear regression for <code>load_diabetes()</code> (<strong>scikit-learn</strong>): coefficient paths, and the L1 penalty setting weights exactly to zero.</td>
 <td>
 <strong>Early stopping, dropout and augmentation.</strong> A small <strong>PyTorch</strong> MLP on <code>load_digits()</code> (seed 1): training versus validation loss by epoch, with and without dropout; one-pixel shifts as dataset augmentation. Ends on validation loss by epoch.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>8</td>
 <td><code>optimization</code></td>
 <td>Optimization for Training Deep Models</td>
@@ -122,7 +122,7 @@
 <strong>Batch, minibatch and stochastic gradients.</strong> Logistic regression on <code>load_breast_cancer()</code> written in <strong>NumPy</strong>: the gradient estimate’s error against minibatch size, and loss by epoch for batch and stochastic gradient descent.</td>
 <td>
 <strong>Momentum and adaptive learning rates.</strong> Gradient descent, momentum, Nesterov momentum, AdaGrad, RMSProp, and Adam on an ill-conditioned two-dimensional quadratic (made-up numbers, after the chapter’s Figure 8.5). Ends on the paths taken by each method.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>9</td>
 <td><code>convolutional-networks</code></td>
 <td>Convolutional Networks</td>
@@ -131,7 +131,7 @@
 <strong>Convolution and pooling.</strong> Convolution and cross-correlation by hand in <strong>NumPy</strong> on <code>load_digits()</code> images; the chapter’s two-pixel edge detector (Figure 9.6) and its cost against a dense matrix; max pooling and invariance to one-pixel shifts.</td>
 <td>
 <strong>A small convolutional network.</strong> A <strong>PyTorch</strong> convolutional network against an MLP with similar parameter counts on <code>load_digits()</code> (seed 1), tested on shifted images. Ends on test accuracy on shifted digits.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>10</td>
 <td><code>recurrent-networks</code></td>
 <td>Sequence Modeling: Recurrent and Recursive Nets</td>
@@ -140,7 +140,7 @@
 <strong>Unfolding and long-term dependencies.</strong> Repeated multiplication by a recurrent weight matrix (Section 10.7) in <strong>NumPy</strong>: gradients that vanish or explode with the largest eigenvalue, then gradient clipping.</td>
 <td>
 <strong>Recurrent networks and the LSTM.</strong> A vanilla RNN and an LSTM in <strong>PyTorch</strong> (seed 1) on a synthetic task that must remember a value across a growing lag. Keep sequences short and training to a few seconds. Ends on accuracy by lag for each model.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>11</td>
 <td><code>practical-methodology</code></td>
 <td>Practical Methodology</td>
@@ -149,7 +149,7 @@
 <strong>Performance metrics.</strong> Logistic regression on <code>load_breast_cancer()</code>: precision, recall, F-score, the precision-recall curve, and coverage when the model may decline to decide.</td>
 <td>
 <strong>Selecting hyperparameters.</strong> Grid search versus random search (the chapter’s Figure 11.2) for a <strong>scikit-learn</strong> MLP or SVM on <code>load_digits()</code>, and a learning curve to judge whether more data would help. Ends on validation error by search budget.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>12</td>
 <td><code>applications</code></td>
 <td>Applications</td>
@@ -158,7 +158,7 @@
 <strong>Preprocessing images.</strong> Global contrast normalization and whitening of <code>load_digits()</code> images (Section 12.2.1).</td>
 <td>
 <strong>Language models.</strong> Unigram, bigram, and trigram models with smoothing (Section 12.4.1) on a public-domain novel from Project Gutenberg, shipped in <code>data/</code> with its provenance; perplexity on held-out text. Ends on held-out perplexity by n.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>13</td>
 <td><code>linear-factor-models</code></td>
 <td>Linear Factor Models</td>
@@ -167,7 +167,7 @@
 <strong>Probabilistic PCA and factor analysis.</strong> Simulated data (seed 1) with unequal noise per variable: <strong>scikit-learn</strong> PCA versus factor analysis, and the log-likelihood of each.</td>
 <td>
 <strong>Independent component analysis and sparse coding.</strong> Two or three synthetic source signals mixed linearly (seed 1), unmixed by FastICA; sparse coding of <code>load_digits()</code> with a learned dictionary. Ends on recovered versus true sources.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>14</td>
 <td><code>autoencoders</code></td>
 <td>Autoencoders</td>
@@ -176,7 +176,7 @@
 <strong>Undercomplete autoencoders.</strong> A linear autoencoder with a 10-unit code, trained with <strong>PyTorch</strong> on <code>load_digits()</code>, against the 10-component PCA of Chapter 2: the same reconstruction error and the same subspace.</td>
 <td>
 <strong>Denoising autoencoders.</strong> A nonlinear denoising autoencoder on <code>load_digits()</code> with masking or Gaussian noise (seed 1). Ends on reconstruction error by noise level, or on noisy, clean, and denoised images.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>15</td>
 <td><code>representation-learning</code></td>
 <td>Representation Learning</td>
@@ -185,7 +185,7 @@
 <strong>Learned features with few labels.</strong> Semi-supervised learning on <code>load_digits()</code>: features from PCA or an autoencoder versus raw pixels, with 10 to 500 labeled images.</td>
 <td>
 <strong>Distributed representations and depth.</strong> The chapter’s counting argument for distributed versus one-hot codes (Section 15.4), and the number of linear regions a random ReLU network cuts a line into, against depth at a fixed number of units (Section 15.5), in <strong>NumPy</strong>. Ends on regions by depth.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>16</td>
 <td><code>structured-models</code></td>
 <td>Structured Probabilistic Models for Deep Learning</td>
@@ -194,7 +194,7 @@
 <strong>Directed models.</strong> The chapter’s relay-race example (Alice, Bob, Carol) with made-up times (seed 1): parameter counts for the full table versus the factorization, and ancestral sampling.</td>
 <td>
 <strong>Undirected models.</strong> A small Ising-style model or RBM with an exact partition function found by enumeration, then Gibbs sampling checked against it. Ends on sampled versus exact probabilities.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>17</td>
 <td><code>monte-carlo</code></td>
 <td>Monte Carlo Methods</td>
@@ -203,7 +203,7 @@
 <strong>Monte Carlo and importance sampling.</strong> Estimates of an expectation with plain Monte Carlo and with importance sampling under several proposals (seed 1); the variance of each, and the optimal proposal.</td>
 <td>
 <strong>Markov chains and mixing.</strong> Gibbs sampling for a correlated Gaussian and for a two-mode distribution (the chapter’s Figure 17.1), then tempering to mix between modes. Ends on chains that stay in one mode against chains that cross.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>18</td>
 <td><code>partition-function</code></td>
 <td>Confronting the Partition Function</td>
@@ -212,7 +212,7 @@
 <strong>The log-likelihood gradient.</strong> A tiny RBM on synthetic binary patterns (bars and stripes on a 3 by 3 grid) with an exact partition function: the positive and negative phases, and contrastive divergence against the exact gradient.</td>
 <td>
 <strong>Estimating the partition function.</strong> Annealed importance sampling against the exact value for the same RBM, and noise-contrastive estimation of a one-dimensional density. Ends on the estimate’s error by number of intermediate distributions.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>19</td>
 <td><code>approximate-inference</code></td>
 <td>Approximate Inference</td>
@@ -221,7 +221,7 @@
 <strong>Expectation maximization.</strong> EM for a two-component Gaussian mixture (seed 1), with the evidence lower bound rising at every step to meet the log-likelihood (Section 19.2).</td>
 <td>
 <strong>Variational inference.</strong> Mean-field variational inference for a correlated two-dimensional Gaussian (Section 19.4): the factorized q matches the means but underestimates the spread. Ends on the true density against the fitted q.</td>
-<td>planned</td>
+<td>written</td>
 </tr><tr><td>20</td>
 <td><code>deep-generative-models</code></td>
 <td>Deep Generative Models</td>
@@ -230,8 +230,49 @@
 <strong>Boltzmann machines.</strong> An RBM on binarized <code>load_digits()</code> trained by contrastive divergence (<strong>NumPy</strong> or <strong>scikit-learn</strong>’s <code>BernoulliRBM</code>), with samples drawn by block Gibbs sampling.</td>
 <td>
 <strong>Back-propagation through random operations.</strong> The reparameterization trick in one dimension (Section 20.9), then a small variational autoencoder on <code>load_digits()</code> in <strong>PyTorch</strong> (seed 1). Keep training to a few seconds. Ends on reconstructions or samples.</td>
-<td>planned</td>
+<td>written</td>
 </tr></tbody></table></div>
+<div class="section level2">
+<h2 id="where-the-tutorials-depart-from-the-plan">Where the tutorials depart from the plan<a class="anchor" aria-label="anchor" href="#where-the-tutorials-depart-from-the-plan"></a></h2>
+<p>The rows above are the plan, kept as written. Each tutorial was written to its row’s two topics, in that order, except as follows. A chapter not listed here follows its row; the differences below are small and listed for completeness.</p>
+<ul><li>
+<strong>Chapter 1.</strong> As planned.</li>
+<li>
+<strong>Chapter 4.</strong> The constrained problem (xᵀx at most 1) is solved twice, by the KKT conditions and by stepping downhill and pulling the point back into the unit ball. Both give the same x and a loss of 122.695.</li>
+<li>
+<strong>Chapter 5.</strong> The second topic closes on the squared bias, variance, and mean squared error of the two variance estimators (divisor m and m - 1) by sample size, as planned.</li>
+<li>
+<strong>Chapter 6.</strong> The seed-1 two-unit XOR network fails: only 3 of 20 seeds solve it, and 19 of 20 do with 8 units. That failure became the lesson, so the topic ends on training loss for 20 seeds, not on one successful network. The second topic hand-codes back-propagation and checks it against autograd and finite differences, as planned.</li>
+<li>
+<strong>Chapter 7.</strong> Training is full-batch, not minibatch, and the later chunks reuse a <code>curves</code> data frame built once instead of retraining the networks. The three remedies (early stopping, dropout, shifted copies) share one plot of validation loss over 1,000 steps.</li>
+<li>
+<strong>Chapter 8.</strong> The canyon is a made-up quadratic with curvatures 1 and 100, not a copy of the chapter’s figure, and six optimizers cross it (gradient descent, momentum, Nesterov momentum, AdaGrad, RMSProp, Adam). One optimizer function is written once and reused across chunks. The first topic is NumPy only and adds a run with a falling learning rate.</li>
+<li>
+<strong>Chapter 9.</strong> As planned. The convolutional network and the MLP are tested on digits shifted by 3 pixels either way.</li>
+<li>
+<strong>Chapter 10.</strong> As planned, with a tanh network added to the linear recurrences in the first plot, and gradient clipping shown on the spectral-radius-1.1 case.</li>
+<li>
+<strong>Chapter 11.</strong> The learning curve opens the second topic, before the grid-versus-random comparison, which tunes a support vector machine on <code>load_digits()</code>.</li>
+<li>
+<strong>Chapter 12.</strong> As planned. The first topic tests classifiers on digits faded toward gray, to show what contrast normalization buys. The Emma text ships in <code>inst/tutorials/applications/data/</code> with its README.</li>
+<li>
+<strong>Chapter 13.</strong> As planned. Probabilistic PCA and factor analysis are scored by cross-validated log-likelihood; the signals for FastICA are a sine, a square, and a sawtooth wave.</li>
+<li>
+<strong>Chapter 14.</strong> As planned. The undercomplete topic adds a nonlinear autoencoder to the linear one and compares the linear one’s subspace with PCA’s by principal angles. The denoising autoencoder is overcomplete and trained at noise 0.3.</li>
+<li>
+<strong>Chapter 15.</strong> The first topic uses Isomap and PCA codes against raw pixels, not an autoencoder. The second topic counts regions of a line cut by ReLU networks, both random ones and one whose folding weights are set by hand, as well as the one-hot against distributed counting argument; the hand-set folding network was not in the plan.</li>
+<li>
+<strong>Chapter 16.</strong> The undirected topic uses a small RBM (4 visible, 3 hidden units), not an Ising grid, and also works the chapter’s housemates-and-colds example. The directed topic measures training data saved by the factorization, using 110,000 simulated relay races.</li>
+<li>
+<strong>Chapter 17.</strong> Gibbs sampling for the two-mode distribution draws from a 1,001-point grid, and tempering is parallel tempering (swaps with a flatter chain).</li>
+<li>
+<strong>Chapter 18.</strong> The order of the second topic is reversed: noise-contrastive estimation first, then annealed importance sampling, which ends on log Z error by number of annealing steps. The bars-and-stripes patterns number 14 on the 3 by 3 grid.</li>
+<li>
+<strong>Chapter 19.</strong> As planned.</li>
+<li>
+<strong>Chapter 20.</strong> The RBM is scikit-learn’s <code>BernoulliRBM</code>. The second topic compares the reparameterization trick with the REINFORCE (score function) estimator before training a variational autoencoder with a two-dimensional code and decoding a 10 by 10 grid of codes.</li>
+</ul><p>PyTorch (CPU) is used by Chapters 6, 7, 9, 10, 14, and 20, as planned. Chapter 8 does not use it.</p>
+</div>
 <div class="section level2">
 <h2 id="notes-for-authors">Notes for authors<a class="anchor" aria-label="anchor" href="#notes-for-authors"></a></h2>
 <ul><li>

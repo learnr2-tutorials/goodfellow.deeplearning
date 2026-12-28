@@ -147,7 +147,8 @@ the book is free to read online, and the FAQ discourages copying
   with `data/README.txt`, and later tutorials copy it in at render
   (guide §6, *Data handling*). No tutorial touches the network when it
   renders, so never use a **scikit-learn** `fetch_*()` function or a
-  **torchvision** download. The first two tutorials ship no data files.
+  **torchvision** download. Only `applications` ships a data file,
+  `data/emma.txt.gz`.
 - **Random numbers.** Every answer chunk that draws random numbers makes
   its own generator, `np.random.default_rng(<seed>)`, and the prompt
   gives the seed, 1 unless the chapter suggests another. **PyTorch**
@@ -260,6 +261,7 @@ each tutorial’s findings when it is written.
   component carries 14.89% of the variation, 10 components keep 73.82%,
   and the reconstruction error equals the sum of the dropped
   eigenvalues.
+
 - **Chapter 3.** The larger of two dice: P(6) = 11/36, and knowing it is
   6 raises the chance that the first die is 6 from 0.167 to 0.545. The y
   = s x example has covariance near 0 but correlation 1 between \|x\|
@@ -270,6 +272,160 @@ each tutorial’s findings when it is written.
   2.6249) and spans both peaks, while minimizing KL(q \|\| p) sits on
   one peak (sd 0.8126), and each fit scores badly on the other direction
   (8.7441 against 1.0010).
+
+- **Chapter 1.** On 600 points on two rings, one logistic regression
+  gets 53.5% right in Cartesian coordinates and 99.2% in distance and
+  angle. On two iris species the perceptron’s training error jumps
+  between about 5% and 13% while the ADALINE’s settles near 5%; on XOR
+  neither ever gets all four inputs right.
+
+- **Chapter 4.** The relative error of Hilbert systems of size 2 to 12
+  stays below the condition number times machine epsilon at every size.
+  For minimizing half of the squared length of Ax - b, the fastest
+  learning rate that converges, 0.003, sits just under the divergence
+  edge at 0.00319, and the rate 0.0035 overshoots until its excess loss
+  passes 10^17. With xᵀx at most 1 the constraint is active: the
+  unconstrained answer has length 2.400, and the constrained one has
+  length 1 and a loss of 122.695.
+
+- **Chapter 5.** Weight decay on a degree-9 polynomial: training error
+  rises with the strength while validation and test error fall and then
+  rise, and the strength chosen on validation lands near the lowest test
+  error. Of two estimators of a normal variance, the one that divides by
+  m has a lower mean squared error than the unbiased one (m - 1) at
+  every sample size from 2 to
+
+  50. 
+
+- **Chapter 6.** A two-unit ReLU network for XOR started from seed 1
+  does not solve it. Over 20 seeds only 3 reach a loss of 0 (the others
+  stall at 1/4, 1/6, or 1/8), and 19 of 20 succeed with 8 units. On 500
+  digits, ReLU and tanh units reach about 97% validation accuracy by 16
+  hidden units while sigmoid units stall near 90%.
+
+- **Chapter 7.** An L1 penalty drives the ten diabetes weights to
+  exactly zero one after another; body mass index and `s5` are the last
+  two left, and all are zero near a strength of 2. On digits over 1,000
+  full-batch steps, the plain network’s validation loss bottoms out near
+  step 400 and then rises; training on shifted copies reaches the lowest
+  loss, almost half the plain network’s, and dropout comes second.
+
+- **Chapter 8.** On 569 breast tumors, stepping after every tumor drops
+  the loss furthest in the first epoch, the batch run trails throughout,
+  and a falling learning rate ends lowest. In a quadratic canyon with
+  curvatures 1 and 100, momentum, Nesterov momentum, and Adam reach the
+  minimum in 100 steps while gradient descent, AdaGrad, and RMSProp
+  creep along the floor and stop short.
+
+- **Chapter 9.** Moving a digit one pixel right changes nearly all
+  active edge-detector outputs with no pooling and fewer than one in
+  five with a max pool of width 5. A convolutional network and a
+  feedforward network of similar size are both about 97% accurate
+  unshifted, but on digits shifted by up to 3 pixels the feedforward
+  network nears guessing and the convolutional network keeps much more
+  accuracy.
+
+- **Chapter 10.** Sent back 50 steps through a linear recurrence, the
+  gradient shrinks at spectral radius 0.9, stays level at 1.0, and grows
+  at 1.1, and a tanh network’s gradient shrinks fastest. On a
+  remembered-number task, an LSTM recalls nearly all numbers to within
+  0.1 at every lag from 1 to 24, while the plain recurrent network
+  recalls about a third.
+
+- **Chapter 11.** On the breast cancer data, a classifier that may
+  decline to decide is perfect up to about 89% coverage, above the 98%
+  target at 95% coverage, and 96.5% accurate when it decides every
+  tumor. Tuning a support vector machine on digits, random search beats
+  grid search at every budget of 4, 9, 16, and 25 trials, reaching 1.2%
+  error after 4 while grid search gets no better than 1.4%.
+
+- **Chapter 12.** Digits faded toward gray: a classifier on raw pixels
+  falls to about 21% accuracy, while one on globally contrast-normalized
+  pixels stays near 98%. In *Emma*, the interpolated n-gram models
+  predict held-out text best at n = 2 (perplexity about 181), their
+  training perplexity falls toward 1 as n grows, and add-one smoothing
+  gets steadily worse.
+
+- **Chapter 13.** On data simulated from two factors with unequal noise,
+  cross-validated log-likelihood picks 2 components for factor analysis
+  while probabilistic PCA keeps improving until 5. FastICA recovers a
+  sine, a square, and a sawtooth wave from three mixtures almost
+  exactly, up to sign and scale.
+
+- **Chapter 14.** A linear autoencoder with a 10-number code levels off
+  at the error of 10-component PCA, while a nonlinear one goes well
+  below it. An overcomplete autoencoder trained on clean digits has an
+  error that climbs almost as fast as the noise, while one trained at
+  noise 0.3 keeps it low.
+
+- **Chapter 15.** With 10 to 500 labeled digits, a 10-dimensional Isomap
+  embedding beats 10 principal component codes and raw pixels
+  throughout, with its biggest lead at 10 labels (81.2% against 65.0%).
+  A 24-unit ReLU network with hand-set folding weights cuts a line into
+  6,561 pieces with eight layers of 3, far above the one-layer limit of
+  25, while random networks make fewer pieces as they deepen (about 7
+  with twelve layers).
+
+- **Chapter 16.** With 100 training relay races, the chain with lap
+  tables can give 88% of new races a probability above zero, the chain
+  of tables 36%, and the full table 15%; the full table needs about
+  10,000 races to pass 90%. In a small RBM (4 visible, 3 hidden units),
+  the share of 10,000 block Gibbs chains ending in each of the 16
+  visible states matches the exact probability, from under 1% for 0000
+  to about 41% for 1111.
+
+- **Chapter 17.** Estimating P(x \> 3) for a standard normal from 1,000
+  draws, importance sampling with a normal proposal of mean m has a
+  relative error of about 82% at m = 0 (plain Monte Carlo), about 6%
+  near m = 3, and about 48% at m = 6. For a two-mode distribution, a
+  plain Gibbs chain stays near -2 for 2,000 sweeps, while a chain that
+  swaps with a flatter chain jumps between modes hundreds of times.
+
+- **Chapter 18.** On the 14 bars-and-stripes patterns, a small RBM
+  trained with the exact gradient climbs close to the best possible
+  log-likelihood, while one-step contrastive divergence levels off lower
+  and wobbles. The error of annealed importance sampling for log Z falls
+  from about 1 at one step to about 0.02 at 1,000 steps.
+
+- **Chapter 19.** In expectation maximization for a two-component
+  mixture, the evidence lower bound and the log-likelihood both level
+  off near -971, and the bound touches the log-likelihood after every
+  E-step and falls a little below it after every M-step. Mean-field
+  variational inference for a negatively correlated Gaussian gets the
+  means right but gives nearly round, axis-aligned, smaller ellipses.
+
+- **Chapter 20.** Block Gibbs chains from an RBM trained on
+  black-and-white digits start as noise and later show blocky strokes
+  that look like digits. A variational autoencoder with a
+  two-dimensional code decodes a grid of codes into soft, blurry digits
+  that change gradually, with 0s at the bottom left, 9s and 7s at the
+  top, and 1s, 2s, and 3s on the right.
+
+## Which tutorials use what
+
+All 20 tutorials exist, one per chapter, in the order of the table
+above.
+
+- **PyTorch (CPU)**: `feedforward-networks` (6), `regularization` (7),
+  `convolutional-networks` (9), `recurrent-networks` (10),
+  `autoencoders` (14), and `deep-generative-models` (20). The other 14
+  use only **NumPy**, **SciPy**, **pandas**, **Matplotlib**, and
+  **scikit-learn** (`optimization`, Chapter 8, is NumPy only).
+- **scikit-learn datasets** (loaded at run time, no download):
+  `load_digits()` in `linear-algebra`, `feedforward-networks`,
+  `regularization`, `convolutional-networks`, `practical-methodology`,
+  `applications`, `linear-factor-models`, `autoencoders`,
+  `representation-learning`, and `deep-generative-models`; `load_iris()`
+  in `introduction`; `load_diabetes()` in `machine-learning-basics` and
+  `regularization`; `load_breast_cancer()` in `optimization` and
+  `practical-methodology`.
+- **Simulated or made-up numbers only**: `probability-information`,
+  `numerical-computation`, `recurrent-networks`, `structured-models`,
+  `monte-carlo`, `partition-function`, and `approximate-inference`.
+- **Shipped data**: `applications` ships `data/emma.txt.gz`, the
+  public-domain text of Jane Austen’s *Emma* from Project Gutenberg,
+  with `data/README.txt` giving its source. It is the only data folder.
+  No other tutorial uses it.
 
 ## Departures from the guide
 
