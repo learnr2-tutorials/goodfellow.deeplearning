@@ -20,7 +20,7 @@ The book is free to read online but carries no open license, so the tutorials re
 remotes::install_github("learnr2-tutorials/goodfellow.deeplearning", dependencies = TRUE)
 ```
 
-The tutorials run Python through **reticulate**. They need Python 3.10 or later with numpy, pandas, matplotlib, scipy, scikit-learn, and jupyter. Later tutorials on trained networks also need the CPU build of torch.
+The tutorials run Python through **reticulate**. They need Python 3.10 or later with numpy, pandas, matplotlib, scipy, scikit-learn, and jupyter. Tutorials 6, 7, 9, 10, 14, and 20, which train networks, also need the CPU build of torch.
 
 ## Suggested paths
 
@@ -37,5 +37,29 @@ learnr2::run_tutorial(name = "linear-algebra",
 
 ### Part I: Applied Math and Machine Learning Basics
 
+- *Introduction* ("introduction"). Chapter 1.
 - *Linear Algebra* ("linear-algebra"). Chapter 2.
 - *Probability and Information Theory* ("probability-information"). Chapter 3.
+- *Numerical Computation* ("numerical-computation"). Chapter 4.
+- *Machine Learning Basics* ("machine-learning-basics"). Chapter 5.
+
+### Part II: Modern Practical Deep Networks
+
+- *Deep Feedforward Networks* ("feedforward-networks"). Chapter 6.
+- *Regularization for Deep Learning* ("regularization"). Chapter 7.
+- *Optimization for Training Deep Models* ("optimization"). Chapter 8.
+- *Convolutional Networks* ("convolutional-networks"). Chapter 9.
+- *Sequence Modeling: Recurrent and Recursive Nets* ("recurrent-networks"). Chapter 10.
+- *Practical Methodology* ("practical-methodology"). Chapter 11.
+- *Applications* ("applications"). Chapter 12.
+
+### Part III: Deep Learning Research
+
+- *Linear Factor Models* ("linear-factor-models"). Chapter 13.
+- *Autoencoders* ("autoencoders"). Chapter 14.
+- *Representation Learning* ("representation-learning"). Chapter 15.
+- *Structured Probabilistic Models for Deep Learning* ("structured-models"). Chapter 16.
+- *Monte Carlo Methods* ("monte-carlo"). Chapter 17.
+- *Confronting the Partition Function* ("partition-function"). Chapter 18.
+- *Approximate Inference* ("approximate-inference"). Chapter 19.
+- *Deep Generative Models* ("deep-generative-models"). Chapter 20.

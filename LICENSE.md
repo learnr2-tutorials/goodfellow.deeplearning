@@ -28,3 +28,12 @@ book states no license; its authors offer it free to read online. The tutorials
 therefore copy none of its text, code, or figures. They restate its ideas in
 their own words, with their own code and graphics. See
 [`inst/COPYRIGHTS`](inst/COPYRIGHTS).
+
+## Data file
+
+`inst/tutorials/applications/data/emma.txt.gz` is the text of *Emma* (1815) by
+Jane Austen, from [Project Gutenberg](https://www.gutenberg.org/ebooks/158)
+eBook #158, with Project Gutenberg's header and license removed. The novel is
+in the public domain, so the file is not covered by the MIT license above. See
+[`inst/COPYRIGHTS`](inst/COPYRIGHTS) and
+[`inst/tutorials/applications/data/README.txt`](inst/tutorials/applications/data/README.txt).

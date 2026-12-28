@@ -8,7 +8,7 @@ Authors@R:
            role = c("aut", "cre", "cph"),
            email = "dave.kane@gmail.com",
            comment = c(ORCID = "0000-0002-6660-3934")))
-Description: Collection of tutorials, one per chapter, accompanying 'Deep
+Description: Collection of 20 tutorials, one per chapter, accompanying 'Deep
     Learning' (2016) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville.
     Students work through the linear algebra, probability, information
     theory, and numerical computation behind deep learning, then feedforward,

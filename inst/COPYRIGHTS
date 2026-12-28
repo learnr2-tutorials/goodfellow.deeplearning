@@ -16,21 +16,59 @@ Deep Learning
   sentences, code, equations as typeset, or figures from the book. Each
   tutorial links to its chapter on the book's website.
 
-  Tutorials so far:
-    inst/tutorials/linear-algebra/            Chapter 2, Linear Algebra
-    inst/tutorials/probability-information/   Chapter 3, Probability and
-                                              Information Theory
+  Tutorials (one per chapter):
+    inst/tutorials/introduction/                  Chapter 1, Introduction
+    inst/tutorials/linear-algebra/                Chapter 2, Linear Algebra
+    inst/tutorials/probability-information/       Chapter 3, Probability and Information Theory
+    inst/tutorials/numerical-computation/         Chapter 4, Numerical Computation
+    inst/tutorials/machine-learning-basics/       Chapter 5, Machine Learning Basics
+    inst/tutorials/feedforward-networks/          Chapter 6, Deep Feedforward Networks
+    inst/tutorials/regularization/                Chapter 7, Regularization for Deep Learning
+    inst/tutorials/optimization/                  Chapter 8, Optimization for Training Deep Models
+    inst/tutorials/convolutional-networks/        Chapter 9, Convolutional Networks
+    inst/tutorials/recurrent-networks/            Chapter 10, Sequence Modeling: Recurrent and Recursive Nets
+    inst/tutorials/practical-methodology/         Chapter 11, Practical Methodology
+    inst/tutorials/applications/                  Chapter 12, Applications
+    inst/tutorials/linear-factor-models/          Chapter 13, Linear Factor Models
+    inst/tutorials/autoencoders/                  Chapter 14, Autoencoders
+    inst/tutorials/representation-learning/       Chapter 15, Representation Learning
+    inst/tutorials/structured-models/             Chapter 16, Structured Probabilistic Models for Deep Learning
+    inst/tutorials/monte-carlo/                   Chapter 17, Monte Carlo Methods
+    inst/tutorials/partition-function/            Chapter 18, Confronting the Partition Function
+    inst/tutorials/approximate-inference/         Chapter 19, Approximate Inference
+    inst/tutorials/deep-generative-models/        Chapter 20, Deep Generative Models
 
 ----------------------------------------------------------------------------
 Data
 
-  No data files are shipped in this package so far.
+  One data file is shipped in this package:
 
-  inst/tutorials/linear-algebra/ loads the optical handwritten digits data
-  (1,797 8x8 images) at run time with scikit-learn's load_digits(), which
-  bundles it with scikit-learn (BSD 3-Clause license). The data come from the
-  UCI Machine Learning Repository, "Optical Recognition of Handwritten
-  Digits" (Alpaydin and Kaynak, 1998).
+  inst/tutorials/applications/data/emma.txt.gz
+    The full text of "Emma" (1815) by Jane Austen, from Project Gutenberg,
+    eBook #158 (https://www.gutenberg.org/ebooks/158), plain-text UTF-8
+    edition, downloaded 2026-12-27. The novel is in the public domain.
+    The file keeps the text between the eBook's START and END markers, which
+    removes Project Gutenberg's header and license, and is compressed with
+    gzip. Its provenance and the exact steps are in
+    inst/tutorials/applications/data/README.txt. Used by the applications
+    tutorial (Chapter 12), which reads it with Python's gzip module. No other
+    data folder exists under inst/tutorials/.
 
-  inst/tutorials/probability-information/ uses only numbers the tutorial
-  generates itself.
+  Every other tutorial loads a dataset that is bundled with scikit-learn
+  (BSD 3-Clause license) at run time, or uses only numbers it generates itself:
+
+  - The optical handwritten digits (1,797 8x8 images), with load_digits(), in
+    the tutorials on linear algebra, feedforward networks, regularization,
+    convolutional networks, practical methodology, applications, linear
+    factor models, autoencoders, representation learning, and deep generative
+    models. The data come from the UCI Machine Learning Repository, "Optical
+    Recognition of Handwritten Digits" (Alpaydin and Kaynak, 1998).
+  - Fisher's iris data, with load_iris(), in the introduction tutorial.
+  - The diabetes data, with load_diabetes(), in the machine learning basics
+    and regularization tutorials.
+  - The Wisconsin breast cancer data, with load_breast_cancer(), in the
+    optimization and practical methodology tutorials.
+  - The tutorials on probability and information theory, numerical
+    computation, recurrent networks, structured models, Monte Carlo methods,
+    the partition function, and approximate inference use only numbers they
+    generate themselves.
