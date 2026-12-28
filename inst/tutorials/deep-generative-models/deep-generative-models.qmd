@@ -1,0 +1,1182 @@
+---
+title: "Deep Generative Models"
+subtitle: "A restricted Boltzmann machine on binarized digits sampled by block Gibbs, the reparameterization trick against REINFORCE, and a small variational autoencoder."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 20
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+from scipy.special import expit
+from sklearn.datasets import load_digits
+from sklearn.neural_network import BernoulliRBM
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 20: Deep Generative Models](https://www.deeplearningbook.org/contents/generative_models.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[scikit-learn](https://scikit-learn.org/stable/)**, **[NumPy](https://numpy.org/doc/stable/)**, **[PyTorch](https://pytorch.org/docs/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to train a restricted Boltzmann machine on handwritten digits and draw samples from it, to compare two ways of taking gradients through random draws, and to train a small variational autoencoder. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `deep-generative-models`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Deep Generative Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named deep-generative-models. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Deep Generative Models\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A *generative model* learns a probability distribution over its training data, so that it can score new examples or draw fresh ones. This chapter builds such models out of the tools of the three chapters before it: undirected graphs, partition functions, and approximate inference.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `torch`, `nn` from `torch`, `expit` from `scipy.special`, `load_digits` from `sklearn.datasets`, and `BernoulliRBM` from `sklearn.neural_network`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, torch, nn from torch, expit from scipy.special, load_digits from sklearn.datasets, and BernoulliRBM from sklearn.neural_network. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+from scipy.special import expit
+from sklearn.datasets import load_digits
+from sklearn.neural_network import BernoulliRBM
+```
+
+###
+
+The chapter's models fall into two families. Some are energy-based and undirected, such as the Boltzmann machines, while others are directed, such as the variational autoencoder and the generative adversarial network, and each family needs its own way of learning.
+
+## Boltzmann machines
+
+A *Boltzmann machine* gives every setting of its binary units, some visible and some hidden, an energy, and low energy means high probability. This section trains the restricted kind, which has one layer of each, on black-and-white digits and then lets it draw digits of its own.
+
+### Exercise 1
+
+Add a chunk that loads the scikit-learn digits as `digits` and sets `X` to 1 wherever a pixel is above 8 and to 0 elsewhere. Show the shape of `X` and the share of its pixels that are 1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: boltzmann-machines-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that loads the scikit-learn digits as digits and sets X to 1 wherever a pixel is above 8 and to 0 elsewhere. Show the shape of X and the share of its pixels that are 1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-1-answer
+#| echo: true
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+print(X.shape, round(X.mean(), 3))
+```
+
+###
+
+Each digit is an 8 by 8 image with grey levels from 0 to 16, and cutting at 8 leaves 29.3% of the pixels on. Likelihoods can be compared only between models that were trained and scored on the same binary version of the data, since thresholding and random binarization give very different numbers.
+
+### Exercise 2
+
+Change the code to fit a restricted Boltzmann machine `rbm` to `X` with the settings below. Show the shape of its weight matrix and its mean score over the images. Render.
+
+```default
+hidden units: 100
+learning rate: 0.05
+batch size: 10
+passes over the data: 20
+random state: 1
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: boltzmann-machines-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit a restricted Boltzmann machine rbm to X with the settings below. Show the shape of its weight matrix and its mean score over the images. Render. hidden units: 100 learning rate: 0.05 batch size: 10 passes over the data: 20 random state: 1 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-2-answer
+#| echo: true
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+print(rbm.components_.shape, round(rbm.score_samples(X).mean(), 2))
+```
+
+###
+
+scikit-learn trains the machine by stochastic maximum likelihood, the persistent contrastive divergence of Chapter 18, whose negative-phase Gibbs chains carry over from one minibatch to the next. The score of -15.15 per image is a pseudo-likelihood, because the true log-likelihood would need the partition function.
+
+### Exercise 3
+
+Change the code to score a model of independent pixels, in which each pixel is on with its own share in `X`. Show its mean log-likelihood per image beside the machine's mean score. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: boltzmann-machines-3
+#| echo: false
+learnr2::question(
+  "Change the code to score a model of independent pixels, in which each pixel is on with its own share in X. Show its mean log-likelihood per image beside the machine's mean score. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-3-answer
+#| echo: true
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+
+p = X.mean(axis=0).clip(0.001, 0.999)
+independent = (X * np.log(p) + (1 - X) * np.log(1 - p)).sum(axis=1).mean()
+print(round(independent, 2), round(rbm.score_samples(X).mean(), 2))
+```
+
+###
+
+For independent pixels the pseudo-likelihood and the likelihood are the same number, -24.44 per image, so the machine's gain of about 9 nats comes from what its hidden units learn about which pixels go together. A Boltzmann machine with no hidden units could only describe how often each pair of pixels is on at once.
+
+### Exercise 4
+
+Change the code to compute each image's hidden-unit probabilities by hand, as the logistic sigmoid of the hidden biases plus `X` times the transposed weights. Check that they match the machine's own transform, and show their mean. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: boltzmann-machines-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute each image's hidden-unit probabilities by hand, as the logistic sigmoid of the hidden biases plus X times the transposed weights. Check that they match the machine's own transform, and show their mean. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-4-answer
+#| echo: true
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+
+hidden = expit(rbm.intercept_hidden_ + X @ rbm.components_.T)
+print(np.allclose(hidden, rbm.transform(X)), round(hidden.mean(), 3))
+```
+
+###
+
+Each hidden unit's probability is the sigmoid of its bias plus a weighted sum of the pixels, and the units are independent given the pixels because none of them is linked to another. The pixels given the hidden units factor the same way, with the weights used the other way round, and here the average hidden unit is on with probability 0.279.
+
+### Exercise 5
+
+In your own words, what is a restricted Boltzmann machine?
+
+```{r}
+#| label: boltzmann-machines-5
+#| echo: false
+learnr2::question(
+  "In your own words, what is a restricted Boltzmann machine?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A restricted Boltzmann machine defines probabilities through an energy over one layer of visible units and one layer of hidden units, and each of its connections joins a visible unit to a hidden unit. With no links inside a layer, the units of each layer are independent given the other layer, so a whole layer can be sampled at once.
+
+###
+
+Learning in any Boltzmann machine pairs a positive phase on the data with a negative phase on samples from the model, and each weight's update depends only on the two units it joins. That local rule echoes the Hebbian idea that neurons which fire together strengthen their link.
+
+### Exercise 6
+
+Change the code to run block Gibbs sampling as below, keeping the final pixels as `v`. Show the share of pixels on in `v` and in `X`, and the correlation between their per-pixel means. Render.
+
+```default
+start: 100 chains of random pixels, each on with probability 0.5, seed 1
+one step: sample all hidden units given the pixels, then all pixels given the hidden units
+steps: 1,000
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: boltzmann-machines-6
+#| echo: false
+learnr2::question(
+  "Change the code to run block Gibbs sampling as below, keeping the final pixels as v. Show the share of pixels on in v and in X, and the correlation between their per-pixel means. Render. start: 100 chains of random pixels, each on with probability 0.5, seed 1 one step: sample all hidden units given the pixels, then all pixels given the hidden units steps: 1,000 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-6-answer
+#| echo: true
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+
+rng = np.random.default_rng(1)
+v = (rng.random((100, 64)) < 0.5).astype(float)
+for step in range(1000):
+    h = (rng.random((100, 100)) < expit(rbm.intercept_hidden_ + v @ rbm.components_.T)).astype(float)
+    v = (rng.random((100, 64)) < expit(rbm.intercept_visible_ + h @ rbm.components_)).astype(float)
+print(round(v.mean(), 3), round(X.mean(), 3), round(np.corrcoef(v.mean(axis=0), X.mean(axis=0))[0, 1], 3))
+```
+
+###
+
+The samples switch on 28.6% of their pixels against 29.3% in the data, and the per-pixel rates correlate at 0.936. Drawing a whole layer in one step is what makes this block Gibbs sampling fast, and only the restricted structure allows it.
+
+### Exercise 7
+
+Change the code to find, for each of the first 8 samples in `v`, the number of pixels by which it differs from the closest image in `X`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: boltzmann-machines-7
+#| echo: false
+learnr2::question(
+  "Change the code to find, for each of the first 8 samples in v, the number of pixels by which it differs from the closest image in X. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-7-answer
+#| echo: true
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+
+rng = np.random.default_rng(1)
+v = (rng.random((100, 64)) < 0.5).astype(float)
+for step in range(1000):
+    h = (rng.random((100, 100)) < expit(rbm.intercept_hidden_ + v @ rbm.components_.T)).astype(float)
+    v = (rng.random((100, 64)) < expit(rbm.intercept_visible_ + h @ rbm.components_)).astype(float)
+
+distances = (v[:8, None, :] != X[None, :, :]).sum(axis=2)
+print(distances.min(axis=1))
+```
+
+###
+
+Each sample is 3 to 6 pixels away from its nearest training image, close to the data but not a copy of it. Checking samples against their nearest training images guards against a model that only memorizes, although it cannot show that the model covers every kind of example.
+
+### Exercise 8
+
+Change the code to find the closest image in `X` for all 100 samples. Show the median distance and count the digit labels of those closest images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: boltzmann-machines-8
+#| echo: false
+learnr2::question(
+  "Change the code to find the closest image in X for all 100 samples. Show the median distance and count the digit labels of those closest images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-8-answer
+#| echo: true
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+
+rng = np.random.default_rng(1)
+v = (rng.random((100, 64)) < 0.5).astype(float)
+for step in range(1000):
+    h = (rng.random((100, 100)) < expit(rbm.intercept_hidden_ + v @ rbm.components_.T)).astype(float)
+    v = (rng.random((100, 64)) < expit(rbm.intercept_visible_ + h @ rbm.components_)).astype(float)
+
+distances = (v[:, None, :] != X[None, :, :]).sum(axis=2)
+print(np.median(distances.min(axis=1)))
+pd.Series(digits.target[distances.argmin(axis=1)]).value_counts().sort_index()
+```
+
+###
+
+The 100 samples sit a median of 5 pixels from a training image, and their nearest images include all ten digits, though 1s and 4s take 46 of the 100 while 8s take only 3. Gibbs chains in a trained machine move slowly from one digit to another, so the mix depends on where the chains start and how long they run.
+
+### Exercise 9
+
+Change the code to show the first 8 samples in `v` side by side as 8 by 8 images. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: boltzmann-machines-9
+#| echo: false
+learnr2::question(
+  "Change the code to show the first 8 samples in v side by side as 8 by 8 images. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-9-answer
+#| echo: true
+#| fig-alt: "Eight small images side by side, each an 8 by 8 grid of yellow and purple pixels forming a blocky shape, several of which look like handwritten digits."
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+
+rng = np.random.default_rng(1)
+v = (rng.random((100, 64)) < 0.5).astype(float)
+for step in range(1000):
+    h = (rng.random((100, 100)) < expit(rbm.intercept_hidden_ + v @ rbm.components_.T)).astype(float)
+    v = (rng.random((100, 64)) < expit(rbm.intercept_visible_ + h @ rbm.components_)).astype(float)
+
+fig, axes = plt.subplots(1, 8)
+for ax, image in zip(axes, v[:8]):
+    ax.imshow(image.reshape(8, 8))
+plt.show()
+```
+
+###
+
+The eight samples are blocky strokes, and some read clearly as digits while others fall between two. Stacking RBMs gives a deep belief network, trained one layer at a time, while a deep Boltzmann machine keeps every layer undirected and relies on mean field for its posterior.
+
+### Exercise 10
+
+Finish the plot. Show the first 8 chains at steps 0, 10, 100, and 1,000 as one grid, a row per step, in dark pixels on white. Label rows and columns, and add a title, a subtitle stating the main finding, and a caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: boltzmann-machines-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the first 8 chains at steps 0, 10, 100, and 1,000 as one grid, a row per step, in dark pixels on white. Label rows and columns, and add a title, a subtitle stating the main finding, and a caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: boltzmann-machines-10-answer
+#| echo: true
+#| fig-alt: "Finished grid of black-and-white 8 by 8 images, eight chains across and Gibbs steps 0, 10, 100, and 1,000 down, showing random noise in the first row and blocky digit-like strokes in every later row, with each chain's shape changing from row to row."
+digits = load_digits()
+X = (digits.data > 8).astype(float)
+rbm = BernoulliRBM(n_components=100, learning_rate=0.05, batch_size=10, n_iter=20, random_state=1).fit(X)
+
+rng = np.random.default_rng(1)
+v = (rng.random((100, 64)) < 0.5).astype(float)
+snapshots = {0: v[:8]}
+for step in range(1, 1001):
+    h = (rng.random((100, 100)) < expit(rbm.intercept_hidden_ + v @ rbm.components_.T)).astype(float)
+    v = (rng.random((100, 64)) < expit(rbm.intercept_visible_ + h @ rbm.components_)).astype(float)
+    if step in [10, 100, 1000]:
+        snapshots[step] = v[:8]
+
+tiles = np.zeros((4, 8, 9, 9))
+tiles[:, :, :8, :8] = np.array(list(snapshots.values())).reshape(4, 8, 8, 8)
+mosaic = tiles.transpose(0, 2, 1, 3).reshape(36, 72)[:-1, :-1]
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.imshow(mosaic, cmap="gray_r", interpolation="nearest")
+ax.set_xticks(np.arange(8) * 9 + 3.5, [str(chain) for chain in range(1, 9)])
+ax.set_yticks(np.arange(4) * 9 + 3.5, [f"{step:,}" for step in snapshots])
+ax.tick_params(length=0)
+ax.spines[:].set_visible(False)
+fig.suptitle("Block Gibbs Samples from a Restricted Boltzmann Machine", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Random pixels become digit-like strokes within 10 steps and keep changing after that", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Chain")
+ax.set_ylabel("Gibbs step")
+fig.text(0.01, 0.01, "Source: scikit-learn digits thresholded at 8, RBM with 100 hidden units, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+By step 10 the noise has become strokes, and from then on each chain keeps wandering from one digit-like shape to another. For real-valued pixels the chapter swaps in other units, such as the Gaussian-Bernoulli RBM, whose visible units are Gaussian given the hidden ones.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: boltzmann-machines-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The grid shows 8 Gibbs chains from a restricted Boltzmann machine trained on black-and-white digits, at steps 0, 10, 100, and 1,000. The first row is random noise, and the later rows show blocky black strokes that look like handwritten digits and change as the chains run.
+
+###
+
+Boltzmann machines are hard to score because their likelihood needs the partition function, so studies of them rely on annealed importance sampling and on looking at samples. The chapter also covers convolutional and sequence versions, and variants with other energy functions.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add a restricted Boltzmann machine sampled by block Gibbs
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: boltzmann-machines-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add a restricted Boltzmann machine sampled by block Gibbs In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+deep-generative-models $ git log --oneline -3
+7d1e3a9 Add a restricted Boltzmann machine sampled by block Gibbs
+b52c08f Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Directed generative models avoid the partition function altogether, by passing random noise through a differentiable network to make an example. Training them needs gradients that pass through random draws, the subject of the next section.
+
+## Back-propagation through random operations
+
+A model that draws a random value inside its forward pass still needs gradients for the parameters of that draw. This section compares two ways of getting them, then uses the better one to train a variational autoencoder on the digits.
+
+### Exercise 1
+
+Start a new chunk. With seed 1, draw 10,000 standard normal values `z` and set `y = mu + sigma * z`, where `mu` is 1 and `sigma` is 0.5, both tensors that track gradients. Back-propagate the mean of `y` squared and show both gradients. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-through-random-operations-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk. With seed 1, draw 10,000 standard normal values z and set y = mu + sigma * z, where mu is 1 and sigma is 0.5, both tensors that track gradients. Back-propagate the mean of y squared and show both gradients. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-1-answer
+#| echo: true
+torch.manual_seed(1)
+mu = torch.tensor(1.0, requires_grad=True)
+sigma = torch.tensor(0.5, requires_grad=True)
+z = torch.randn(10_000)
+y = mu + sigma * z
+(y ** 2).mean().backward()
+print(round(mu.grad.item(), 3), round(sigma.grad.item(), 3))
+```
+
+###
+
+Writing y as mu + sigma z moves the randomness into z, which does not depend on mu or sigma, so ordinary back-propagation applies. The gradients come within half a percent of the exact 2 and 1, since the mean of y squared is mu² + sigma².
+
+### Exercise 2
+
+Change the code to compute one gradient estimate per draw, with `J = y ** 2`, by each method below. Show the mean and standard deviation of each method's estimates for `mu` and for `sigma`. Render.
+
+```default
+reparameterization:  dJ/dmu = 2 y,  dJ/dsigma = 2 y z
+REINFORCE:           dJ/dmu = J (y - mu) / sigma²,  dJ/dsigma = J ((y - mu)² / sigma³ - 1 / sigma)
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-through-random-operations-2
+#| echo: false
+learnr2::question(
+  "Change the code to compute one gradient estimate per draw, with J = y 2, by each method below. Show the mean and standard deviation of each method's estimates for mu and for sigma. Render. reparameterization: dJ/dmu = 2 y, dJ/dsigma = 2 y z REINFORCE: dJ/dmu = J (y - mu) / sigma², dJ/dsigma = J ((y - mu)² / sigma³ - 1 / sigma) In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-2-answer
+#| echo: true
+torch.manual_seed(1)
+mu, sigma = 1.0, 0.5
+z = torch.randn(10_000)
+y = mu + sigma * z
+J = y ** 2
+
+estimates = {
+    "reparameterization": (2 * y, 2 * y * z),
+    "REINFORCE": (J * (y - mu) / sigma ** 2, J * ((y - mu) ** 2 / sigma ** 3 - 1 / sigma))
+}
+pd.DataFrame({
+    method: {"mean_mu": g_mu.mean().item(), "sd_mu": g_mu.std().item(),
+             "mean_sigma": g_sigma.mean().item(), "sd_sigma": g_sigma.std().item()}
+    for method, (g_mu, g_sigma) in estimates.items()
+}).T.round(3)
+```
+
+###
+
+Both methods are unbiased, with means near 2 and 1, but the REINFORCE estimates spread about four times as wide. REINFORCE needs only the log-probability of the draw and works for discrete outcomes too, so the chapter keeps it for cases where y cannot be written as a smooth function of noise.
+
+### Exercise 3
+
+Change the code to add a third method, REINFORCE with a baseline, which replaces `J` with `J` minus its mean in both REINFORCE formulas. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-through-random-operations-3
+#| echo: false
+learnr2::question(
+  "Change the code to add a third method, REINFORCE with a baseline, which replaces J with J minus its mean in both REINFORCE formulas. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-3-answer
+#| echo: true
+torch.manual_seed(1)
+mu, sigma = 1.0, 0.5
+z = torch.randn(10_000)
+y = mu + sigma * z
+J = y ** 2
+offset = J - J.mean()
+
+estimates = {
+    "reparameterization": (2 * y, 2 * y * z),
+    "REINFORCE": (J * (y - mu) / sigma ** 2, J * ((y - mu) ** 2 / sigma ** 3 - 1 / sigma)),
+    "REINFORCE_baseline": (offset * (y - mu) / sigma ** 2, offset * ((y - mu) ** 2 / sigma ** 3 - 1 / sigma))
+}
+pd.DataFrame({
+    method: {"mean_mu": g_mu.mean().item(), "sd_mu": g_mu.std().item(),
+             "mean_sigma": g_sigma.mean().item(), "sd_sigma": g_sigma.std().item()}
+    for method, (g_mu, g_sigma) in estimates.items()
+}).T.round(3)
+```
+
+###
+
+Subtracting a baseline leaves the mean unchanged, because the score has an expected value of zero, but it cuts the spread for mu from 4.62 to 3.20. The best baseline differs by parameter and by input, and the chapter describes training a network to predict it.
+
+### Exercise 4
+
+Start a new chunk that builds the variational autoencoder below as a PyTorch module `model`, with seed 1. Show its number of parameters. Render.
+
+```default
+data:    X = digits.data / 16, as a float32 tensor
+encoder: 64 inputs -> 64 tanh units -> 4 outputs, the mean m and log variance of a 2-d code
+sample:  z = m + exp(log variance / 2) * standard normal noise
+decoder: 2 inputs -> 64 tanh units -> 64 logits, one per pixel
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-through-random-operations-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that builds the variational autoencoder below as a PyTorch module model, with seed 1. Show its number of parameters. Render. data: X = digits.data / 16, as a float32 tensor encoder: 64 inputs -> 64 tanh units -> 4 outputs, the mean m and log variance of a 2-d code sample: z = m + exp(log variance / 2) * standard normal noise decoder: 2 inputs -> 64 tanh units -> 64 logits, one per pixel In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-4-answer
+#| echo: true
+X = torch.tensor(load_digits().data / 16, dtype=torch.float32)
+
+class VAE(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = nn.Sequential(nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 4))
+        self.decoder = nn.Sequential(nn.Linear(2, 64), nn.Tanh(), nn.Linear(64, 64))
+
+    def forward(self, x):
+        m, log_var = self.encoder(x).chunk(2, dim=1)
+        z = m + torch.exp(0.5 * log_var) * torch.randn_like(m)
+        return self.decoder(z), m, log_var
+
+torch.manual_seed(1)
+model = VAE()
+print(sum(p.numel() for p in model.parameters()))
+```
+
+###
+
+The encoder is the learned approximate inference of Chapter 19, giving a Gaussian q(z | x) for each image in one pass. Its 8,772 parameters are split almost evenly between encoder and decoder.
+
+### Exercise 5
+
+Change the code to train `model` as below, recording both parts of the loss at the first step and every 100 steps. Show the record. Render.
+
+```default
+loss:           reconstruction + KL, each averaged over images
+reconstruction: binary cross-entropy of the logits against X, summed over pixels
+KL:             from N(m, variance) to N(0, I), summed over the 2 code dimensions
+optimizer:      Adam, learning rate 0.01, 500 full-batch steps
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-through-random-operations-5
+#| echo: false
+learnr2::question(
+  "Change the code to train model as below, recording both parts of the loss at the first step and every 100 steps. Show the record. Render. loss: reconstruction + KL, each averaged over images reconstruction: binary cross-entropy of the logits against X, summed over pixels KL: from N(m, variance) to N(0, I), summed over the 2 code dimensions optimizer: Adam, learning rate 0.01, 500 full-batch steps In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-5-answer
+#| echo: true
+X = torch.tensor(load_digits().data / 16, dtype=torch.float32)
+
+class VAE(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = nn.Sequential(nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 4))
+        self.decoder = nn.Sequential(nn.Linear(2, 64), nn.Tanh(), nn.Linear(64, 64))
+
+    def forward(self, x):
+        m, log_var = self.encoder(x).chunk(2, dim=1)
+        z = m + torch.exp(0.5 * log_var) * torch.randn_like(m)
+        return self.decoder(z), m, log_var
+
+def vae_losses(model, x):
+    logits, m, log_var = model(x)
+    reconstruction = nn.functional.binary_cross_entropy_with_logits(logits, x, reduction="sum") / len(x)
+    kl = (-0.5 * (1 + log_var - m ** 2 - log_var.exp()).sum(dim=1)).mean()
+    return reconstruction, kl
+
+torch.manual_seed(1)
+model = VAE()
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+rows = []
+for step in range(1, 501):
+    reconstruction, kl = vae_losses(model, X)
+    optimizer.zero_grad()
+    (reconstruction + kl).backward()
+    optimizer.step()
+    if step == 1 or step % 100 == 0:
+        rows.append({"step": step, "reconstruction": reconstruction.item(), "kl": kl.item()})
+pd.DataFrame(rows).round(1)
+```
+
+###
+
+The loss is the negative of the evidence lower bound, and its reconstruction part falls from about 45 to about 24 within 100 steps, while the KL term rises from 0 to about 2.6 as the codes start to carry information about the images. Because z is m plus scaled noise, one backward pass reaches the encoder through the random draw.
+
+### Exercise 6
+
+Change the code to encode every image to its mean code `m` after training. Show the average of `m` for each digit label. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-through-random-operations-6
+#| echo: false
+learnr2::question(
+  "Change the code to encode every image to its mean code m after training. Show the average of m for each digit label. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-6-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+
+class VAE(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = nn.Sequential(nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 4))
+        self.decoder = nn.Sequential(nn.Linear(2, 64), nn.Tanh(), nn.Linear(64, 64))
+
+    def forward(self, x):
+        m, log_var = self.encoder(x).chunk(2, dim=1)
+        z = m + torch.exp(0.5 * log_var) * torch.randn_like(m)
+        return self.decoder(z), m, log_var
+
+def vae_losses(model, x):
+    logits, m, log_var = model(x)
+    reconstruction = nn.functional.binary_cross_entropy_with_logits(logits, x, reduction="sum") / len(x)
+    kl = (-0.5 * (1 + log_var - m ** 2 - log_var.exp()).sum(dim=1)).mean()
+    return reconstruction, kl
+
+torch.manual_seed(1)
+model = VAE()
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+for step in range(500):
+    reconstruction, kl = vae_losses(model, X)
+    optimizer.zero_grad()
+    (reconstruction + kl).backward()
+    optimizer.step()
+
+with torch.no_grad():
+    m, log_var = model.encoder(X).chunk(2, dim=1)
+codes = pd.DataFrame(m.numpy(), columns=["z1", "z2"]).assign(digit=digits.target)
+codes.groupby("digit").mean().round(1).T
+```
+
+###
+
+Different digits get codes in different places, with 0s low on z2, 7s high, and 4s and 6s together on the left of z1. No labels were used in training, so the encoder found these groups from the pixels alone.
+
+### Exercise 7
+
+Change the code to show the mean and standard deviation of `m` over all images, and the average standard deviation the encoder gives each code. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-through-random-operations-7
+#| echo: false
+learnr2::question(
+  "Change the code to show the mean and standard deviation of m over all images, and the average standard deviation the encoder gives each code. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-7-answer
+#| echo: true
+X = torch.tensor(load_digits().data / 16, dtype=torch.float32)
+
+class VAE(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = nn.Sequential(nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 4))
+        self.decoder = nn.Sequential(nn.Linear(2, 64), nn.Tanh(), nn.Linear(64, 64))
+
+    def forward(self, x):
+        m, log_var = self.encoder(x).chunk(2, dim=1)
+        z = m + torch.exp(0.5 * log_var) * torch.randn_like(m)
+        return self.decoder(z), m, log_var
+
+def vae_losses(model, x):
+    logits, m, log_var = model(x)
+    reconstruction = nn.functional.binary_cross_entropy_with_logits(logits, x, reduction="sum") / len(x)
+    kl = (-0.5 * (1 + log_var - m ** 2 - log_var.exp()).sum(dim=1)).mean()
+    return reconstruction, kl
+
+torch.manual_seed(1)
+model = VAE()
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+for step in range(500):
+    reconstruction, kl = vae_losses(model, X)
+    optimizer.zero_grad()
+    (reconstruction + kl).backward()
+    optimizer.step()
+
+with torch.no_grad():
+    m, log_var = model.encoder(X).chunk(2, dim=1)
+pd.DataFrame({
+    "mean_of_m": m.mean(dim=0).numpy(),
+    "sd_of_m": m.std(dim=0).numpy(),
+    "encoder_sd": torch.exp(0.5 * log_var).mean(dim=0).numpy()
+}, index=["z1", "z2"]).round(1)
+```
+
+###
+
+Across all images the codes have a mean near 0 and a standard deviation near 1, the shape of the N(0, I) prior, while each image's own code is uncertain by about 0.3. The KL term pulls the codes into the prior's shape, so that a code drawn from the prior lands where the decoder has learned to work.
+
+### Exercise 8
+
+Change the code to decode a 10 by 10 grid of codes, with `z1` and `z2` each running from -2 to 2, into pixel probabilities. Show the 100 images as one 80 by 80 picture, with `z2` rising upward. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: back-propagation-through-random-operations-8
+#| echo: false
+learnr2::question(
+  "Change the code to decode a 10 by 10 grid of codes, with z1 and z2 each running from -2 to 2, into pixel probabilities. Show the 100 images as one 80 by 80 picture, with z2 rising upward. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-8-answer
+#| echo: true
+#| fig-alt: "An 80 by 80 image in yellow and purple made of a 10 by 10 grid of small decoded digits that change smoothly across the grid."
+X = torch.tensor(load_digits().data / 16, dtype=torch.float32)
+
+class VAE(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = nn.Sequential(nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 4))
+        self.decoder = nn.Sequential(nn.Linear(2, 64), nn.Tanh(), nn.Linear(64, 64))
+
+    def forward(self, x):
+        m, log_var = self.encoder(x).chunk(2, dim=1)
+        z = m + torch.exp(0.5 * log_var) * torch.randn_like(m)
+        return self.decoder(z), m, log_var
+
+def vae_losses(model, x):
+    logits, m, log_var = model(x)
+    reconstruction = nn.functional.binary_cross_entropy_with_logits(logits, x, reduction="sum") / len(x)
+    kl = (-0.5 * (1 + log_var - m ** 2 - log_var.exp()).sum(dim=1)).mean()
+    return reconstruction, kl
+
+torch.manual_seed(1)
+model = VAE()
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+for step in range(500):
+    reconstruction, kl = vae_losses(model, X)
+    optimizer.zero_grad()
+    (reconstruction + kl).backward()
+    optimizer.step()
+
+values = torch.linspace(-2, 2, 10)
+z1, z2 = torch.meshgrid(values, values.flip(0), indexing="xy")
+grid = torch.stack([z1.reshape(-1), z2.reshape(-1)], dim=1)
+with torch.no_grad():
+    images = torch.sigmoid(model.decoder(grid)).numpy().reshape(10, 10, 8, 8)
+
+fig, ax = plt.subplots()
+ax.imshow(images.transpose(0, 2, 1, 3).reshape(80, 80))
+plt.show()
+```
+
+###
+
+The picture is a 10 by 10 grid of small digits that morph smoothly into one another, with 0s near the bottom left. The decoder accepts any code, so every point of the plane gives an image, and the prior puts most of its draws in the middle of this grid.
+
+### Exercise 9
+
+Finish the plot. Use dark pixels on white with thin gaps between images, and set the axes to read the code values. Add a title, a subtitle stating the main finding, axis labels, and a caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: back-propagation-through-random-operations-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use dark pixels on white with thin gaps between images, and set the axes to read the code values. Add a title, a subtitle stating the main finding, axis labels, and a caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-through-random-operations-9-answer
+#| echo: true
+#| fig-alt: "Finished grid of 100 blurry dark-on-white digits decoded from latent codes from -2 to 2 on both axes, with 0s at the bottom left, 6s and 4s on the left, 9s and 7s along the top, and 1s, 2s, and 3s on the right."
+X = torch.tensor(load_digits().data / 16, dtype=torch.float32)
+
+class VAE(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = nn.Sequential(nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 4))
+        self.decoder = nn.Sequential(nn.Linear(2, 64), nn.Tanh(), nn.Linear(64, 64))
+
+    def forward(self, x):
+        m, log_var = self.encoder(x).chunk(2, dim=1)
+        z = m + torch.exp(0.5 * log_var) * torch.randn_like(m)
+        return self.decoder(z), m, log_var
+
+def vae_losses(model, x):
+    logits, m, log_var = model(x)
+    reconstruction = nn.functional.binary_cross_entropy_with_logits(logits, x, reduction="sum") / len(x)
+    kl = (-0.5 * (1 + log_var - m ** 2 - log_var.exp()).sum(dim=1)).mean()
+    return reconstruction, kl
+
+torch.manual_seed(1)
+model = VAE()
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+for step in range(500):
+    reconstruction, kl = vae_losses(model, X)
+    optimizer.zero_grad()
+    (reconstruction + kl).backward()
+    optimizer.step()
+
+values = torch.linspace(-2, 2, 10)
+z1, z2 = torch.meshgrid(values, values.flip(0), indexing="xy")
+grid = torch.stack([z1.reshape(-1), z2.reshape(-1)], dim=1)
+with torch.no_grad():
+    images = torch.sigmoid(model.decoder(grid)).numpy().reshape(10, 10, 8, 8)
+tiles = np.zeros((10, 10, 9, 9))
+tiles[:, :, :8, :8] = images
+mosaic = tiles.transpose(0, 2, 1, 3).reshape(90, 90)[:-1, :-1]
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.imshow(mosaic, cmap="gray_r", interpolation="nearest", extent=[-2.25, 2.25, -2.25, 2.25])
+ax.set_xticks([-2, -1, 0, 1, 2])
+ax.set_yticks([-2, -1, 0, 1, 2])
+ax.spines[:].set_visible(False)
+fig.suptitle("Digits Decoded from a Grid of Latent Codes", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Nearby codes give similar digits, and each digit owns a region of the plane", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Latent code z1")
+ax.set_ylabel("Latent code z2")
+fig.text(0.01, 0.01, "Source: scikit-learn digits, VAE with a 2-d code trained 500 steps, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Moving along a row or column changes the digit gradually, through blends such as a 4 turning into a 9 near the top left. The decoded digits are soft and blurry, a common trait of variational autoencoders that the chapter ties to maximum likelihood spreading probability onto images near, but not on, the data.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: back-propagation-through-random-operations-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The picture shows the digits a variational autoencoder decodes from a 10 by 10 grid of two-dimensional codes, from -2 to 2 on each axis. Neighboring codes give similar digits, and each digit holds its own region, with 0s at the bottom left, 6s and 4s on the left, 9s and 7s at the top, and 1s, 2s, and 3s on the right.
+
+###
+
+Generative adversarial networks train a generator against a discriminator that tries to tell samples from data, and they give sharp samples without ever computing a likelihood. Autoregressive models such as NADE take another route, writing p(x) as a product of one-pixel conditionals that a network computes exactly.
+
+## Summary
+
+This tutorial covered [Chapter 20: Deep Generative Models](https://www.deeplearningbook.org/contents/generative_models.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **scikit-learn**, **NumPy**, **PyTorch**, **pandas**, and **Matplotlib** to train a restricted Boltzmann machine on handwritten digits and draw samples from it, to compare two ways of taking gradients through random draws, and to train a small variational autoencoder.
+
+For the original derivation of the variational autoencoder, see [Auto-Encoding Variational Bayes](https://arxiv.org/abs/1312.6114) by Diederik Kingma and Max Welling. For the code, see the [scikit-learn guide to restricted Boltzmann machines](https://scikit-learn.org/stable/modules/neural_networks_unsupervised.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `deep-generative-models` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your deep-generative-models repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/deep-generative-models/blob/main/work.qmd
+```
+
+###
+
+Your `work.qmd` now holds two kinds of generative model, an undirected one sampled by running Gibbs chains and a directed one sampled in a single pass through its decoder.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/deep-generative-models/work.html
+```
+
+###
+
+Generative models are compared by log-likelihood where it can be computed and by their samples where it cannot, and the chapter warns that both can mislead. Choosing a fair measure remains part of the research itself.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "deep-generative-models")
+```

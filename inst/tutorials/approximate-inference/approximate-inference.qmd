@@ -1,0 +1,1127 @@
+---
+title: "Approximate Inference"
+subtitle: "The evidence lower bound, expectation maximization for a Gaussian mixture, and mean-field variational inference for a correlated Gaussian posterior."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 19
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats, optimize
+from scipy.special import logsumexp
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 19: Approximate Inference](https://www.deeplearningbook.org/contents/inference.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to compute the evidence lower bound, to fit a mixture of two Gaussians by expectation maximization, and to approximate a correlated posterior with mean-field variational inference. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `approximate-inference`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Approximate Inference"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named approximate-inference. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Approximate Inference\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+*Inference* in a model with visible variables v and latent variables h means computing the posterior p(h | v), or expectations under it. Models with one hidden layer, such as RBMs and probabilistic PCA, make this easy, but most models with several layers of latent variables do not, and exact inference in them takes exponential time.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `stats` and `optimize` from `scipy`, and `logsumexp` from `scipy.special`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, stats and optimize from scipy, and logsumexp from scipy.special. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats, optimize
+from scipy.special import logsumexp
+```
+
+###
+
+The posterior gets hard when latent variables interact, either through direct connections, as in a deep Boltzmann machine, or because two of them are parents of the same observed variable, which ties them together once that variable is seen. The chapter's tools all turn inference into an optimization problem that can be solved approximately.
+
+## Expectation maximization
+
+The *evidence lower bound* is a quantity that never exceeds the log-likelihood and equals it when the approximate posterior is exact. This section computes it for a mixture of two Gaussians and watches it climb under expectation maximization.
+
+### Exercise 1
+
+Add a chunk that draws 500 points `x` from the mixture below, with seed 1, picking each point's component `h` first. Show the number of points from each component, and the mean and standard deviation of `x`. Render.
+
+```default
+component 0: probability 0.3, mean -2, standard deviation 0.8
+component 1: probability 0.7, mean 1.5, standard deviation 1.0
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that draws 500 points x from the mixture below, with seed 1, picking each point's component h first. Show the number of points from each component, and the mean and standard deviation of x. Render. component 0: probability 0.3, mean -2, standard deviation 0.8 component 1: probability 0.7, mean 1.5, standard deviation 1.0 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+print(np.bincount(h))
+print(round(x.mean(), 3), round(x.std(), 3))
+```
+
+###
+
+Each point's component is its latent variable h, and the point itself is the visible v. A learner sees only the 500 values of `x`, whose overall standard deviation of 1.95 mixes the spread within each component with the gap between them.
+
+### Exercise 2
+
+Change the code to compute the log-likelihood of `x` under a mixture with the starting guesses below, by summing each point's log of the total probability over both components. Render.
+
+```default
+probabilities pi: 0.5 and 0.5
+means mu: -1 and 1
+standard deviations sd: 1 and 1
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-2
+#| echo: false
+learnr2::question(
+  "Change the code to compute the log-likelihood of x under a mixture with the starting guesses below, by summing each point's log of the total probability over both components. Render. probabilities pi: 0.5 and 0.5 means mu: -1 and 1 standard deviations sd: 1 and 1 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+print(round(logsumexp(log_joint(x, pi, mu, sd), axis=1).sum(), 3))
+```
+
+###
+
+Each row of the joint holds log p(h, v) for both values of h, and summing over h inside the log, here with log-sum-exp, gives log p(v). With only two components the sum is easy, but the posterior is the step that grows hard in deeper models.
+
+### Exercise 3
+
+Change the code to compute `q`, the posterior probability of each component for each point under the starting guesses. Show the first five rows of `q` and its column means. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-3
+#| echo: false
+learnr2::question(
+  "Change the code to compute q, the posterior probability of each component for each point under the starting guesses. Show the first five rows of q and its column means. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-3-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+joint = log_joint(x, pi, mu, sd)
+q = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+print(q[:5].round(3))
+print(q.mean(axis=0).round(3))
+```
+
+###
+
+Each row of `q` is a distribution over the two components, and the third point goes to component 0 with probability 0.957. On average the starting guesses give component 0 a share of 0.4, more than the 0.3 of the true mixture.
+
+### Exercise 4
+
+Change the code to compute the evidence lower bound, the sum over points of the expected value under `q` of log p(h, v) - log q(h). Show it next to the log-likelihood. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute the evidence lower bound, the sum over points of the expected value under q of log p(h, v) - log q(h). Show it next to the log-likelihood. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-4-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+def elbo(q, pi, mu, sd):
+    return np.sum(q * (log_joint(x, pi, mu, sd) - np.log(q)))
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+joint = log_joint(x, pi, mu, sd)
+q = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+print(round(elbo(q, pi, mu, sd), 3), round(logsumexp(joint, axis=1).sum(), 3))
+```
+
+###
+
+The *evidence lower bound* (ELBO), L = E_q[log p(h, v)] + H(q), is the expected log joint probability plus the entropy of q. When q is the exact posterior, as here, the bound is tight and equals the log-likelihood, -1111.686.
+
+### Exercise 5
+
+Change the code to compute the bound for a poor `q` that gives every point probability 0.5 for each component. Show the bound, the log-likelihood, their difference, and the sum over points of the KL divergence from this `q` to the exact posterior. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-5
+#| echo: false
+learnr2::question(
+  "Change the code to compute the bound for a poor q that gives every point probability 0.5 for each component. Show the bound, the log-likelihood, their difference, and the sum over points of the KL divergence from this q to the exact posterior. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-5-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+def elbo(q, pi, mu, sd):
+    return np.sum(q * (log_joint(x, pi, mu, sd) - np.log(q)))
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+joint = log_joint(x, pi, mu, sd)
+posterior = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+log_likelihood = logsumexp(joint, axis=1).sum()
+q = np.full((500, 2), 0.5)
+pd.Series({
+    "elbo": elbo(q, pi, mu, sd),
+    "log_likelihood": log_likelihood,
+    "difference": log_likelihood - elbo(q, pi, mu, sd),
+    "total_kl": np.sum(q * np.log(q / posterior))
+}).round(3)
+```
+
+###
+
+The bound drops to -1687.404, and the shortfall of 575.718 is exactly the total KL divergence from `q` to the posterior, since L = log p(v) - KL(q(h | v) || p(h | v)). The KL divergence is never negative, so any q gives a lower bound, and the better q matches the posterior, the tighter the bound.
+
+### Exercise 6
+
+In your own words, what is the evidence lower bound?
+
+```{r}
+#| label: expectation-maximization-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is the evidence lower bound?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The evidence lower bound is the log-likelihood minus the KL divergence from an approximate posterior q to the true posterior. It can never be larger than the log-likelihood, and it equals the log-likelihood when q is the exact posterior.
+
+###
+
+The bound is also called the *negative variational free energy*, and it can be much easier to compute than log p(v) for a well-chosen q. Inference then becomes a search for the q that makes the bound as large as possible.
+
+### Exercise 7
+
+Change the code to take one EM step: set `q` to the exact posterior (the E-step), then refit each component's probability, mean, and standard deviation to the points weighted by `q` (the M-step). Show the new parameters, this `q`'s bound, and the new log-likelihood. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-7
+#| echo: false
+learnr2::question(
+  "Change the code to take one EM step: set q to the exact posterior (the E-step), then refit each component's probability, mean, and standard deviation to the points weighted by q (the M-step). Show the new parameters, this q's bound, and the new log-likelihood. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-7-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+def elbo(q, pi, mu, sd):
+    return np.sum(q * (log_joint(x, pi, mu, sd) - np.log(q)))
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+joint = log_joint(x, pi, mu, sd)
+q = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+
+n = q.sum(axis=0)
+pi, mu = n / 500, (q * x[:, None]).sum(axis=0) / n
+sd = np.sqrt((q * (x[:, None] - mu) ** 2).sum(axis=0) / n)
+print(pi.round(3), mu.round(3), sd.round(3))
+print(round(elbo(q, pi, mu, sd), 3), round(logsumexp(log_joint(x, pi, mu, sd), axis=1).sum(), 3))
+```
+
+###
+
+The *E-step* makes the bound tight, and the *M-step* raises it by changing the parameters while holding `q` fixed, which for a Gaussian mixture has a closed-form answer. The bound rises from -1111.686 to -987.468, the log-likelihood rises further to -983.367, and the gap of 4.101 between them is the price of keeping the old `q`.
+
+### Exercise 8
+
+Change the code to run 40 iterations of expectation maximization from the same starting guesses. Show the final parameters and the final log-likelihood. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-8
+#| echo: false
+learnr2::question(
+  "Change the code to run 40 iterations of expectation maximization from the same starting guesses. Show the final parameters and the final log-likelihood. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-8-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+for _ in range(40):
+    joint = log_joint(x, pi, mu, sd)
+    q = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+    n = q.sum(axis=0)
+    pi, mu = n / 500, (q * x[:, None]).sum(axis=0) / n
+    sd = np.sqrt((q * (x[:, None] - mu) ** 2).sum(axis=0) / n)
+
+print(pi.round(3), mu.round(3), sd.round(3))
+print(round(logsumexp(log_joint(x, pi, mu, sd), axis=1).sum(), 3))
+```
+
+###
+
+The fit recovers the mixture closely, with probabilities 0.318 and 0.682, means -2.145 and 1.482, and standard deviations 0.835 and 1.034, against the true 0.3, 0.7, -2, 1.5, 0.8, and 1.0. EM is a *coordinate ascent* on the bound, which climbs in q with the parameters fixed and then in the parameters with q fixed.
+
+### Exercise 9
+
+Change the code to record the log-likelihood and the bound after every E-step and every M-step of 20 iterations. Show the first six iterations and the gap between the two numbers. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: expectation-maximization-9
+#| echo: false
+learnr2::question(
+  "Change the code to record the log-likelihood and the bound after every E-step and every M-step of 20 iterations. Show the first six iterations and the gap between the two numbers. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-9-answer
+#| echo: true
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+def elbo(q, pi, mu, sd):
+    return np.sum(q * (log_joint(x, pi, mu, sd) - np.log(q)))
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+rows = []
+for iteration in range(1, 21):
+    joint = log_joint(x, pi, mu, sd)
+    q = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+    rows.append({"iteration": iteration, "after": "E", "log_likelihood": logsumexp(joint, axis=1).sum(),
+                 "elbo": elbo(q, pi, mu, sd)})
+    n = q.sum(axis=0)
+    pi, mu = n / 500, (q * x[:, None]).sum(axis=0) / n
+    sd = np.sqrt((q * (x[:, None] - mu) ** 2).sum(axis=0) / n)
+    rows.append({"iteration": iteration, "after": "M",
+                 "log_likelihood": logsumexp(log_joint(x, pi, mu, sd), axis=1).sum(),
+                 "elbo": elbo(q, pi, mu, sd)})
+history = pd.DataFrame(rows).assign(gap=lambda d: d["log_likelihood"] - d["elbo"])
+history.head(12).round(3)
+```
+
+###
+
+After every E-step the gap is 0, and after every M-step it opens again, by 4.101, then 1.283, then 0.755, and less each time as the parameters settle. Neither number ever falls, so EM never makes the fit worse.
+
+### Exercise 10
+
+Change the code to plot the log-likelihood and the bound against the iteration, leaving out the first iteration, whose large jump hides the rest. Place each E-step half an iteration before its M-step. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: expectation-maximization-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the log-likelihood and the bound against the iteration, leaving out the first iteration, whose large jump hides the rest. Place each E-step half an iteration before its M-step. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-10-answer
+#| echo: true
+#| fig-alt: "Line plot of the log-likelihood and the evidence lower bound over iterations 2 to 20 of expectation maximization, both rising and flattening, with the bound dipping just below the log-likelihood at each M-step."
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+def elbo(q, pi, mu, sd):
+    return np.sum(q * (log_joint(x, pi, mu, sd) - np.log(q)))
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+rows = []
+for iteration in range(1, 21):
+    joint = log_joint(x, pi, mu, sd)
+    q = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+    rows.append({"iteration": iteration - 0.5, "log_likelihood": logsumexp(joint, axis=1).sum(),
+                 "elbo": elbo(q, pi, mu, sd)})
+    n = q.sum(axis=0)
+    pi, mu = n / 500, (q * x[:, None]).sum(axis=0) / n
+    sd = np.sqrt((q * (x[:, None] - mu) ** 2).sum(axis=0) / n)
+    rows.append({"iteration": iteration, "log_likelihood": logsumexp(log_joint(x, pi, mu, sd), axis=1).sum(),
+                 "elbo": elbo(q, pi, mu, sd)})
+history = pd.DataFrame(rows).query("iteration > 1")
+
+fig, ax = plt.subplots()
+ax.plot(history["iteration"], history["log_likelihood"], label="log-likelihood")
+ax.plot(history["iteration"], history["elbo"], label="elbo")
+ax.legend()
+plt.show()
+```
+
+###
+
+The bound zigzags under the log-likelihood: it touches at each E-step and falls just short at each M-step. By about iteration 15 both lines are flat, near -971.4.
+
+### Exercise 11
+
+Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: expectation-maximization-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: expectation-maximization-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the log-likelihood and the evidence lower bound over iterations 2 to 20 of expectation maximization for a two-component Gaussian mixture, showing that the bound meets the log-likelihood after every E-step and falls just below it after every M-step, while both climb to about -971."
+rng = np.random.default_rng(1)
+h = rng.choice(2, size=500, p=[0.3, 0.7])
+x = rng.normal(np.array([-2, 1.5])[h], np.array([0.8, 1.0])[h])
+
+def log_joint(x, pi, mu, sd):
+    return np.log(pi) + stats.norm.logpdf(x[:, None], mu, sd)
+
+def elbo(q, pi, mu, sd):
+    return np.sum(q * (log_joint(x, pi, mu, sd) - np.log(q)))
+
+pi, mu, sd = np.array([0.5, 0.5]), np.array([-1.0, 1.0]), np.array([1.0, 1.0])
+rows = []
+for iteration in range(1, 21):
+    joint = log_joint(x, pi, mu, sd)
+    q = np.exp(joint - logsumexp(joint, axis=1, keepdims=True))
+    rows.append({"iteration": iteration - 0.5, "log_likelihood": logsumexp(joint, axis=1).sum(),
+                 "elbo": elbo(q, pi, mu, sd)})
+    n = q.sum(axis=0)
+    pi, mu = n / 500, (q * x[:, None]).sum(axis=0) / n
+    sd = np.sqrt((q * (x[:, None] - mu) ** 2).sum(axis=0) / n)
+    rows.append({"iteration": iteration, "log_likelihood": logsumexp(log_joint(x, pi, mu, sd), axis=1).sum(),
+                 "elbo": elbo(q, pi, mu, sd)})
+history = pd.DataFrame(rows).query("iteration > 1")
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(history["iteration"], history["log_likelihood"], linewidth=2, label="Log-likelihood, log p(v)")
+ax.plot(history["iteration"], history["elbo"], linewidth=1.5, marker=".", label="Evidence lower bound")
+fig.suptitle("Log-Likelihood and Evidence Lower Bound During EM", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("The bound meets the log-likelihood after each E-step and dips below it after each M-step", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Iteration (E-steps at the half iterations)")
+ax.set_ylabel("Value for all 500 points")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="lower right")
+fig.text(0.01, 0.01, "Source: simulated mixture of two Gaussians, 500 points, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Stochastic gradient ascent on a latent variable model is a special case of EM in which the M-step takes a single gradient step. EM's other idea, reusing one q while the parameters move far, is rarely used in deep learning, because few deep models allow a large M-step to be solved in closed form.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: expectation-maximization-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the log-likelihood and the evidence lower bound over iterations 2 to 20 of EM for a mixture of two Gaussians. Both rise and level off near -971, and the bound touches the log-likelihood after every E-step and falls a little below it after every M-step.
+
+###
+
+*MAP inference* computes the most probable value of h instead of a whole distribution, which amounts to restricting q to a spike at one point. Sparse coding learns this way, alternating between the best code for each example and the best weights for those codes.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add the evidence lower bound and EM for a Gaussian mixture
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: expectation-maximization-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add the evidence lower bound and EM for a Gaussian mixture In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+approximate-inference $ git log --oneline -3
+4b8e2d1 Add the evidence lower bound and EM for a Gaussian mixture
+c27a9f0 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+In sparse coding with a Laplace prior, every pair of hidden units shares each visible unit as a child, so once v is observed all the hidden units interact and the posterior cannot be written down. The sparse prior also keeps those interactions from being Gaussian, which would have made them easy to describe with a covariance matrix.
+
+## Variational inference
+
+Variational inference maximizes the evidence lower bound over a limited family of distributions, most often one in which the latent variables are independent. This section applies that *mean-field* approximation to the chapter's own example, a posterior over two correlated Gaussian latent variables.
+
+### Exercise 1
+
+Start a new chunk for the model below, with w = (2, 1.5) and an observed v = 3. Show the means, standard deviations, and correlation of its Gaussian posterior p(h | v). Render.
+
+```default
+p(h)       = normal, mean (0, 0), covariance I
+p(v | h)   = normal, mean wᵀh, variance 1
+p(h | v)   = normal, precision matrix P = I + w wᵀ, mean P⁻¹ w v
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk for the model below, with w = (2, 1.5) and an observed v = 3. Show the means, standard deviations, and correlation of its Gaussian posterior p(h | v). Render. p(h) = normal, mean (0, 0), covariance I p(v | h) = normal, mean wᵀh, variance 1 p(h | v) = normal, precision matrix P = I + w wᵀ, mean P⁻¹ w v In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-1-answer
+#| echo: true
+w, v = np.array([2, 1.5]), 3
+precision = np.eye(2) + np.outer(w, w)
+cov = np.linalg.inv(precision)
+mean = cov @ w * v
+sd = np.sqrt(np.diag(cov))
+print(mean.round(3), sd.round(3), round(cov[0, 1] / (sd[0] * sd[1]), 3))
+```
+
+###
+
+The chapter builds this model only to show the method, since integrating out h leaves a plain Gaussian for v. Seeing v ties h1 and h2 together, here with a correlation of -0.744, because a large h1 and a large h2 are two rival explanations of the same v.
+
+### Exercise 2
+
+Change the code to fit a mean-field q(h1) q(h2) by the fixed-point updates below, starting both means at 0. Show the two means after each of 10 sweeps. Render.
+
+```default
+q(h1): normal, precision P11, mean m1 = (w1 v - P12 m2) / P11
+q(h2): normal, precision P22, mean m2 = (w2 v - P12 m1) / P22
+one sweep: update m1, then m2
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit a mean-field q(h1) q(h2) by the fixed-point updates below, starting both means at 0. Show the two means after each of 10 sweeps. Render. q(h1): normal, precision P11, mean m1 = (w1 v - P12 m2) / P11 q(h2): normal, precision P22, mean m2 = (w2 v - P12 m1) / P22 one sweep: update m1, then m2 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-2-answer
+#| echo: true
+w, v = np.array([2, 1.5]), 3
+precision = np.eye(2) + np.outer(w, w)
+
+m = np.zeros(2)
+sweeps = []
+for sweep in range(1, 11):
+    m[0] = (w[0] * v - precision[0, 1] * m[1]) / precision[0, 0]
+    m[1] = (w[1] * v - precision[0, 1] * m[0]) / precision[1, 1]
+    sweeps.append({"sweep": sweep, "m1": m[0], "m2": m[1]})
+pd.DataFrame(sweeps).round(4)
+```
+
+###
+
+The chapter's general mean-field equation sets each factor to exp of the expected log joint under the other factors, and for this model that expectation is a quadratic in h1, so q(h1) comes out Gaussian without anyone assuming it. Each update uses the other factor's current mean, and the two means settle at 0.8294 and 0.619 after 10 sweeps.
+
+### Exercise 3
+
+Change the code to run the sweeps to convergence, then compare the mean and standard deviation of each factor of q with those of the exact posterior. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-3
+#| echo: false
+learnr2::question(
+  "Change the code to run the sweeps to convergence, then compare the mean and standard deviation of each factor of q with those of the exact posterior. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-3-answer
+#| echo: true
+w, v = np.array([2, 1.5]), 3
+precision = np.eye(2) + np.outer(w, w)
+cov = np.linalg.inv(precision)
+
+m = np.zeros(2)
+for _ in range(100):
+    m[0] = (w[0] * v - precision[0, 1] * m[1]) / precision[0, 0]
+    m[1] = (w[1] * v - precision[0, 1] * m[0]) / precision[1, 1]
+pd.DataFrame({
+    "exact_mean": cov @ w * v,
+    "q_mean": m,
+    "exact_sd": np.sqrt(np.diag(cov)),
+    "q_sd": 1 / np.sqrt(np.diag(precision))
+}, index=["h1", "h2"]).round(3)
+```
+
+###
+
+The means match exactly, but q's standard deviations, 0.447 and 0.555, are only two thirds of the exact 0.67 and 0.83. A factor of q cannot spread along the diagonal ridge of the correlated posterior, so it shrinks to fit inside it.
+
+### Exercise 4
+
+Change the code to find q by maximizing the evidence lower bound directly with a numerical optimizer, over the two means and the logs of the two standard deviations, starting from zeros. Show the fitted values and the largest bound. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-4
+#| echo: false
+learnr2::question(
+  "Change the code to find q by maximizing the evidence lower bound directly with a numerical optimizer, over the two means and the logs of the two standard deviations, starting from zeros. Show the fitted values and the largest bound. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-4-answer
+#| echo: true
+w, v = np.array([2, 1.5]), 3
+
+def negative_elbo(theta):
+    m, s = theta[:2], np.exp(theta[2:])
+    expected_log_joint = (-1.5 * np.log(2 * np.pi) - 0.5 * np.sum(m ** 2 + s ** 2)
+                          - 0.5 * ((v - w @ m) ** 2 + np.sum(w ** 2 * s ** 2)))
+    entropy = np.sum(0.5 * np.log(2 * np.pi * np.e * s ** 2))
+    return -(expected_log_joint + entropy)
+
+fit = optimize.minimize(negative_elbo, np.zeros(4))
+print(fit.x[:2].round(3), np.exp(fit.x[2:]).round(3), round(-fit.fun, 4))
+```
+
+###
+
+A general optimizer lands on the same means and standard deviations as the fixed-point updates, because both maximize the same bound over the same family. Fixed-point updates are preferred inside learning algorithms because they converge in a few cheap steps.
+
+### Exercise 5
+
+Change the code to compare the largest bound with the exact log p(v), using the fact that v is normal with mean 0 and variance 1 + wᵀw. Show both and their difference. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-5
+#| echo: false
+learnr2::question(
+  "Change the code to compare the largest bound with the exact log p(v), using the fact that v is normal with mean 0 and variance 1 + wᵀw. Show both and their difference. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-5-answer
+#| echo: true
+w, v = np.array([2, 1.5]), 3
+
+def negative_elbo(theta):
+    m, s = theta[:2], np.exp(theta[2:])
+    expected_log_joint = (-1.5 * np.log(2 * np.pi) - 0.5 * np.sum(m ** 2 + s ** 2)
+                          - 0.5 * ((v - w @ m) ** 2 + np.sum(w ** 2 * s ** 2)))
+    entropy = np.sum(0.5 * np.log(2 * np.pi * np.e * s ** 2))
+    return -(expected_log_joint + entropy)
+
+best_elbo = -optimize.minimize(negative_elbo, np.zeros(4)).fun
+log_p_v = stats.norm.logpdf(v, 0, np.sqrt(1 + w @ w))
+pd.Series({"best_elbo": best_elbo, "log_p_v": log_p_v, "gap": log_p_v - best_elbo}).round(4)
+```
+
+###
+
+Even the best factorized q leaves a gap of 0.4035, the KL divergence from q to the correlated posterior, which no mean-field q can close. Variational inference minimizes KL(q || p), the direction that keeps q small wherever p is small, and it uses that direction because its expectations are taken under the simple q.
+
+### Exercise 6
+
+Change the code to scale w by 0.25, 0.5, 1, 2, and 4, keeping v = 3. For each, show the posterior correlation and the ratio of the mean-field standard deviation of h1 to the exact one. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-6
+#| echo: false
+learnr2::question(
+  "Change the code to scale w by 0.25, 0.5, 1, 2, and 4, keeping v = 3. For each, show the posterior correlation and the ratio of the mean-field standard deviation of h1 to the exact one. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-6-answer
+#| echo: true
+rows = []
+for scale in [0.25, 0.5, 1, 2, 4]:
+    w = scale * np.array([2, 1.5])
+    precision = np.eye(2) + np.outer(w, w)
+    cov = np.linalg.inv(precision)
+    rows.append({
+        "scale": scale,
+        "correlation": cov[0, 1] / np.sqrt(cov[0, 0] * cov[1, 1]),
+        "sd_ratio": (1 / np.sqrt(precision[0, 0])) / np.sqrt(cov[0, 0])
+    })
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+The stronger the correlation, the worse mean field does: at a correlation of -0.157 its spread is 0.988 of the truth, but at -0.979 it is only 0.205. For a Gaussian the ratio is exactly the square root of 1 minus the squared correlation, so mean field is safe only when the latent variables are nearly independent given v.
+
+### Exercise 7
+
+Change the code back to w = (2, 1.5) and v = 3, and draw contour lines of the exact posterior density and of the mean-field q on the same axes. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: variational-inference-7
+#| echo: false
+learnr2::question(
+  "Change the code back to w = (2, 1.5) and v = 3, and draw contour lines of the exact posterior density and of the mean-field q on the same axes. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-7-answer
+#| echo: true
+#| fig-alt: "Contour plot over h1 and h2 of the exact posterior density, a set of ellipses tilted down to the right, and of the mean-field approximation, a set of smaller, nearly round ellipses square to the axes with the same center."
+w, v = np.array([2, 1.5]), 3
+precision = np.eye(2) + np.outer(w, w)
+cov = np.linalg.inv(precision)
+
+m = np.zeros(2)
+for _ in range(100):
+    m[0] = (w[0] * v - precision[0, 1] * m[1]) / precision[0, 0]
+    m[1] = (w[1] * v - precision[0, 1] * m[0]) / precision[1, 1]
+
+h1, h2 = np.meshgrid(np.linspace(-1.5, 3, 200), np.linspace(-1.5, 3, 200))
+grid = np.dstack([h1, h2])
+fig, ax = plt.subplots()
+ax.contour(h1, h2, stats.multivariate_normal(cov @ w * v, cov).pdf(grid), colors="C0")
+ax.contour(h1, h2, stats.multivariate_normal(m, np.diag(1 / np.diag(precision))).pdf(grid), colors="C1")
+plt.show()
+```
+
+###
+
+The exact posterior's ellipses tilt down to the right, the negative correlation, while q's ellipses sit square to the axes. They share a center, and each q ellipse reaches along h1 and h2 only as far as the exact ellipse does through its center, missing the long reach along the diagonal.
+
+### Exercise 8
+
+Finish the plot. Draw each density's contours at one and two standard deviations, use equal scales on both axes, and add a legend. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: variational-inference-8
+#| echo: false
+learnr2::question(
+  "Finish the plot. Draw each density's contours at one and two standard deviations, use equal scales on both axes, and add a legend. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: variational-inference-8-answer
+#| echo: true
+#| fig-alt: "Finished contour plot over h1 and h2 with equal axes, showing the exact posterior's one and two standard deviation ellipses tilted down to the right and the mean-field approximation's ellipses square to the axes, smaller, and sharing the same center, so that mean field matches the posterior mean but understates its spread."
+from matplotlib.lines import Line2D
+
+w, v = np.array([2, 1.5]), 3
+precision = np.eye(2) + np.outer(w, w)
+cov = np.linalg.inv(precision)
+
+m = np.zeros(2)
+for _ in range(100):
+    m[0] = (w[0] * v - precision[0, 1] * m[1]) / precision[0, 0]
+    m[1] = (w[1] * v - precision[0, 1] * m[0]) / precision[1, 1]
+
+h1, h2 = np.meshgrid(np.linspace(-1.5, 3, 200), np.linspace(-1.5, 3, 200))
+grid = np.dstack([h1, h2])
+densities = {
+    "C0": stats.multivariate_normal(cov @ w * v, cov),
+    "C1": stats.multivariate_normal(m, np.diag(1 / np.diag(precision)))
+}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for color, density in densities.items():
+    peak = density.pdf(density.mean)
+    ax.contour(h1, h2, density.pdf(grid), levels=peak * np.exp(-0.5 * np.array([4, 1])), colors=color, linewidths=2)
+ax.set_aspect("equal")
+fig.suptitle("Exact Posterior and Mean-Field Approximation of p(h | v)", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Mean field finds the right center but misses the tilt and understates the spread", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("h1")
+ax.set_ylabel("h2")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend([Line2D([], [], color="C0", linewidth=2), Line2D([], [], color="C1", linewidth=2)],
+          ["Exact posterior", "Mean-field q"], frameon=False, loc="upper left", bbox_to_anchor=(1, 1))
+fig.text(0.01, 0.01, "Source: computed, the chapter's two-variable example with w = (2, 1.5) and v = 3", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Training with a variational approximation also changes the model, pushing it toward posteriors that the approximation can fit, so a model trained with a unimodal q ends up with a nearly unimodal true posterior. A small gap between the bound and log p(v) after training therefore shows only that q suits the model that was learned, not that the approximation did no harm.
+
+### Exercise 9
+
+Describe what this graphic shows.
+
+```{r}
+#| label: variational-inference-9
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows contours of the exact posterior over two latent variables and of its mean-field approximation. The exact ellipses are tilted because the two variables are negatively correlated, while the mean-field ellipses share the same center but are nearly round, square to the axes, and smaller.
+
+###
+
+*Learned approximate inference* trains a network to output q directly, replacing the iterative optimization with one fast pass. The wake-sleep algorithm trains such a network on samples drawn from the model, and the variational autoencoder of Chapter 20 trains it by raising the evidence lower bound.
+
+## Summary
+
+This tutorial covered [Chapter 19: Approximate Inference](https://www.deeplearningbook.org/contents/inference.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, and **Matplotlib** to compute the evidence lower bound, to fit a mixture of two Gaussians by expectation maximization, and to approximate a correlated posterior with mean-field variational inference.
+
+For more on how many units to update at once in mean-field inference, and on damping, the chapter points to *Probabilistic Graphical Models* by Daphne Koller and Nir Friedman. For the code, see the [SciPy optimization reference](https://docs.scipy.org/doc/scipy/reference/optimize.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `approximate-inference` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your approximate-inference repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/approximate-inference/blob/main/work.qmd
+```
+
+###
+
+Your `work.qmd` shows both faces of the evidence lower bound: in EM it is made tight at every step, and in mean field it stays loose by an amount no factorized q can remove.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/approximate-inference/work.html
+```
+
+###
+
+Approximate inference makes it possible to train a wide range of models whose posteriors cannot be computed. Chapter 20 puts it to work in deep generative models, from Boltzmann machines to variational autoencoders.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "approximate-inference")
+```

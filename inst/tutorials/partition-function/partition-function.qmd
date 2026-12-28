@@ -1,0 +1,1391 @@
+---
+title: "Confronting the Partition Function"
+subtitle: "The positive and negative phases of the log-likelihood gradient, contrastive divergence, noise-contrastive estimation, and annealed importance sampling for a small restricted Boltzmann machine."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 18
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import itertools
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats, optimize
+from scipy.special import expit, logsumexp
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 18: Confronting the Partition Function](https://www.deeplearningbook.org/contents/partition.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to train a small restricted Boltzmann machine with its exact gradient and with contrastive divergence, to fit a density by noise-contrastive estimation, and to estimate a partition function by annealed importance sampling. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `partition-function`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Confronting the Partition Function"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named partition-function. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Confronting the Partition Function\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Many probabilistic models define only an unnormalized probability, p̃(x), which must be divided by the *partition function* Z, the sum or integral of p̃ over every possible state, to give a true probability. For most models worth using, that sum has far too many terms to compute.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `itertools`, `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `stats` and `optimize` from `scipy`, and `expit` and `logsumexp` from `scipy.special`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports itertools, numpy as np, pandas as pd, matplotlib.pyplot as plt, stats and optimize from scipy, and expit and logsumexp from scipy.special. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import itertools
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats, optimize
+from scipy.special import expit, logsumexp
+```
+
+###
+
+The chapter's methods come in three kinds: some estimate the gradient of log Z, some train a model without ever touching Z, and some estimate Z itself. Other models, among them several in Chapter 20, are designed so that Z is easy to compute or never needed.
+
+## The log-likelihood gradient
+
+Training an undirected model by maximum likelihood is hard because the partition function changes whenever the parameters do. This section uses a model small enough that Z can be summed exactly, and sets the exact gradient against the cheaper contrastive divergence.
+
+### Exercise 1
+
+Add a chunk that builds `patterns`, the bars and stripes images on a 3 by 3 grid, in which every row, or every column, is all on or all off. Store each image as a row of 9 zeros and ones, and show them. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that builds patterns, the bars and stripes images on a 3 by 3 grid, in which every row, or every column, is all on or all off. Store each image as a row of 9 zeros and ones, and show them. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-1-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+print(patterns.shape)
+print(patterns)
+```
+
+###
+
+Of the 512 black-and-white images a 3 by 3 grid allows, only these 14 are bars or stripes, because the blank image and the full one count as both. A good model of them puts nearly all its probability on 14 states and almost none on the other 498.
+
+### Exercise 2
+
+Change the code to set up the restricted Boltzmann machine below. Show the unnormalized log probability of each of the 14 patterns, with the hidden units summed out. Render.
+
+```default
+visible units: 9, one per pixel
+hidden units: 6
+weights W: normal, mean 0, standard deviation 0.5, seed 1
+visible biases b and hidden biases c: all 0
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-2
+#| echo: false
+learnr2::question(
+  "Change the code to set up the restricted Boltzmann machine below. Show the unnormalized log probability of each of the 14 patterns, with the hidden units summed out. Render. visible units: 9, one per pixel hidden units: 6 weights W: normal, mean 0, standard deviation 0.5, seed 1 visible biases b and hidden biases c: all 0 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-2-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+log_p_tilde(patterns, W, b, c).round(3)
+```
+
+###
+
+A *restricted Boltzmann machine* (RBM) gives each joint state of visible units v and hidden units h the energy E(v, h) = -bᵀv - cᵀh - vᵀWh, and the unnormalized probability exp(-E). Because no two hidden units are connected, summing over their 64 settings has a closed form, log p̃(v) = bᵀv plus the softplus of each entry of c + vᵀW.
+
+### Exercise 3
+
+Change the code to list all 512 images of the grid as `states`, and compute log Z, the log of the sum of their unnormalized probabilities. Show log Z and the average log-likelihood of the 14 patterns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-3
+#| echo: false
+learnr2::question(
+  "Change the code to list all 512 images of the grid as states, and compute log Z, the log of the sum of their unnormalized probabilities. Show log Z and the average log-likelihood of the 14 patterns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-3-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+log_Z = logsumexp(log_p_tilde(states, W, b, c))
+pd.Series({
+    "log_Z": log_Z,
+    "average_log_likelihood": log_p_tilde(patterns, W, b, c).mean() - log_Z,
+    "uniform_over_512": np.log(1 / 512),
+    "uniform_over_14": np.log(1 / 14)
+}).round(3)
+```
+
+###
+
+Here log Z is a sum of only 512 terms, but the same model on 28 by 28 images would need 2^784 of them, which is what makes the partition function intractable. The untrained model's average log-likelihood, -6.705, is worse than the -6.238 of a uniform guess over all 512 images, and far from the -2.639 of a model that spreads its probability evenly over the 14 patterns alone.
+
+### Exercise 4
+
+Change the code to compute, for each pixel, how often it is on in the patterns and how often it is on under the model, using the model's exact probabilities for all 512 states. Show both and their difference. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute, for each pixel, how often it is on in the patterns and how often it is on under the model, using the model's exact probabilities for all 512 states. Show both and their difference. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-4-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+log_p = log_p_tilde(states, W, b, c)
+p = np.exp(log_p - logsumexp(log_p))
+pd.DataFrame({
+    "positive_phase": patterns.mean(axis=0),
+    "negative_phase": p @ states,
+    "gradient": patterns.mean(axis=0) - p @ states
+}).round(3)
+```
+
+###
+
+The gradient of the log-likelihood splits into a *positive phase*, the gradient of log p̃ averaged over the data, and a *negative phase*, the same gradient averaged over the model's own distribution, which comes from log Z. For the visible biases `b` both phases are just how often each pixel is on, 0.5 for every pixel in the data against 0.277 to 0.747 under the model.
+
+### Exercise 5
+
+Change the code to check the gradient for the first pixel's bias numerically: raise it by 0.00001, and divide the change in the average log-likelihood by 0.00001. Show the result next to the gradient from the two phases. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-5
+#| echo: false
+learnr2::question(
+  "Change the code to check the gradient for the first pixel's bias numerically: raise it by 0.00001, and divide the change in the average log-likelihood by 0.00001. Show the result next to the gradient from the two phases. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-5-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+def average_log_likelihood(W, b, c):
+    return log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p_tilde(states, W, b, c))
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+log_p = log_p_tilde(states, W, b, c)
+p = np.exp(log_p - logsumexp(log_p))
+b_nudged = b + np.eye(9)[0] * 1e-5
+numerical = (average_log_likelihood(W, b_nudged, c) - average_log_likelihood(W, b, c)) / 1e-5
+print(round(numerical, 4), round(patterns[:, 0].mean() - p @ states[:, 0], 4))
+```
+
+###
+
+The numerical slope and the two phases agree to four decimal places, because the gradient of log Z is exactly the gradient of log p̃ averaged over the model's distribution. That identity lets samples drawn from the model stand in for a sum over every state when the sum is too large.
+
+### Exercise 6
+
+In your own words, what is the negative phase?
+
+```{r}
+#| label: the-log-likelihood-gradient-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is the negative phase?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The negative phase is the part of the log-likelihood gradient that comes from the partition function. It averages the gradient of the unnormalized log probability over the model's own distribution instead of over the data, and it lowers the probability of the states the model currently favors.
+
+###
+
+The positive phase pushes up the unnormalized probability where the data are, and the negative phase pushes it down where the model's samples are, so the gradient vanishes once the two distributions agree. The model's samples are sometimes called *fantasy particles*, and in 1983 Crick and Mitchison suggested that dreaming might serve as the brain's negative phase, a guess that experiments have not confirmed.
+
+### Exercise 7
+
+Change the code to estimate the bias gradient by one-step contrastive divergence, using one Gibbs step from each pattern as the negative phase samples. Repeat 1,000 times with the same generator, and compare the estimates' mean and spread with the exact gradient. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-7
+#| echo: false
+learnr2::question(
+  "Change the code to estimate the bias gradient by one-step contrastive divergence, using one Gibbs step from each pattern as the negative phase samples. Repeat 1,000 times with the same generator, and compare the estimates' mean and spread with the exact gradient. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-7-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+log_p = log_p_tilde(states, W, b, c)
+p = np.exp(log_p - logsumexp(log_p))
+
+estimates = []
+for _ in range(1_000):
+    h = rng.random((14, 6)) < expit(c + patterns @ W)
+    v = rng.random((14, 9)) < expit(b + h @ W.T)
+    estimates.append(patterns.mean(axis=0) - v.mean(axis=0))
+pd.DataFrame({
+    "exact": patterns.mean(axis=0) - p @ states,
+    "cd1_mean": np.mean(estimates, axis=0),
+    "cd1_sd": np.std(estimates, axis=0)
+}).round(3)
+```
+
+###
+
+*Contrastive divergence* (CD) starts its Markov chains at the training examples, which costs nothing, instead of burning them in from random states at every gradient step, and CD-k runs each chain for k Gibbs steps. On average CD-1 points the same way as the exact gradient but falls short of it, 0.164 against 0.216 for the center pixel, and a single estimate has a spread of about 0.13.
+
+### Exercise 8
+
+Change the code to train the RBM by gradient ascent with the exact gradient, using the settings below. Show the final average log-likelihood and the total probability the model puts on the 14 patterns. Render.
+
+```default
+start: W, b, and c as above (seed 1)
+steps: 1,500, each of size 0.5, on W, b, and c
+record: the average log-likelihood before every step
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-8
+#| echo: false
+learnr2::question(
+  "Change the code to train the RBM by gradient ascent with the exact gradient, using the settings below. Show the final average log-likelihood and the total probability the model puts on the 14 patterns. Render. start: W, b, and c as above (seed 1) steps: 1,500, each of size 0.5, on W, b, and c record: the average log-likelihood before every step In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-8-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+is_pattern = (states[:, None, :] == patterns).all(axis=2).any(axis=1)
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+history = []
+for _ in range(1_500):
+    log_p = log_p_tilde(states, W, b, c)
+    history.append(log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p))
+    p = np.exp(log_p - logsumexp(log_p))
+    h_pos, h_neg = expit(c + patterns @ W), expit(c + states @ W)
+    W = W + 0.5 * (patterns.T @ h_pos / 14 - states.T @ (p[:, None] * h_neg))
+    b = b + 0.5 * (patterns.mean(axis=0) - p @ states)
+    c = c + 0.5 * (h_pos.mean(axis=0) - p @ h_neg)
+
+log_p = log_p_tilde(states, W, b, c)
+print(round(log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p), 3),
+      round(np.exp(log_p - logsumexp(log_p))[is_pattern].sum(), 3))
+```
+
+###
+
+Exact training lifts the average log-likelihood from -6.705 to -2.808, near the ceiling of -2.639, and puts 84.6% of the probability on the 14 patterns. Each step summed over all 512 states, which the chapter's naive algorithm replaces with Markov chains burned in from random starts at every step, a cost too high to pay in practice.
+
+### Exercise 9
+
+Change the code into a function `train()` that runs either the exact gradient or CD-1 with the same settings, drawing the CD-1 samples from the same generator as the starting weights. Show each method's final average log-likelihood and its probability on the patterns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-9
+#| echo: false
+learnr2::question(
+  "Change the code into a function train() that runs either the exact gradient or CD-1 with the same settings, drawing the CD-1 samples from the same generator as the starting weights. Show each method's final average log-likelihood and its probability on the patterns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-9-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+is_pattern = (states[:, None, :] == patterns).all(axis=2).any(axis=1)
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+def train(method):
+    rng = np.random.default_rng(1)
+    W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+    history = []
+    for _ in range(1_500):
+        log_p = log_p_tilde(states, W, b, c)
+        history.append(log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p))
+        if method == "exact":
+            v_neg, weight = states, np.exp(log_p - logsumexp(log_p))
+        else:
+            h = rng.random((14, 6)) < expit(c + patterns @ W)
+            v_neg, weight = rng.random((14, 9)) < expit(b + h @ W.T), np.full(14, 1 / 14)
+        h_pos, h_neg = expit(c + patterns @ W), expit(c + v_neg @ W)
+        W = W + 0.5 * (patterns.T @ h_pos / 14 - v_neg.T @ (weight[:, None] * h_neg))
+        b = b + 0.5 * (patterns.mean(axis=0) - weight @ v_neg)
+        c = c + 0.5 * (h_pos.mean(axis=0) - weight @ h_neg)
+    return W, b, c, np.array(history)
+
+rows = []
+for method in ["exact", "cd1"]:
+    W, b, c, _ = train(method)
+    log_p = log_p_tilde(states, W, b, c)
+    rows.append({
+        "method": method,
+        "final_log_likelihood": round(log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p), 3),
+        "probability_on_patterns": round(np.exp(log_p - logsumexp(log_p))[is_pattern].sum(), 3)
+    })
+pd.DataFrame(rows)
+```
+
+###
+
+CD-1 never computed Z, yet it ends at -3.645, well below the exact gradient's -2.808. Carreira-Perpiñan and Hinton showed that contrastive divergence is biased, settling at different parameters from maximum likelihood, and the gap here is that bias at work.
+
+### Exercise 10
+
+Change the code to show, for each method, the probability its trained model gives each of the 14 patterns, written as strings of 9 digits, and the largest probability it gives any image that is not a pattern. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-10
+#| echo: false
+learnr2::question(
+  "Change the code to show, for each method, the probability its trained model gives each of the 14 patterns, written as strings of 9 digits, and the largest probability it gives any image that is not a pattern. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-10-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+is_pattern = (states[:, None, :] == patterns).all(axis=2).any(axis=1)
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+def train(method):
+    rng = np.random.default_rng(1)
+    W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+    history = []
+    for _ in range(1_500):
+        log_p = log_p_tilde(states, W, b, c)
+        history.append(log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p))
+        if method == "exact":
+            v_neg, weight = states, np.exp(log_p - logsumexp(log_p))
+        else:
+            h = rng.random((14, 6)) < expit(c + patterns @ W)
+            v_neg, weight = rng.random((14, 9)) < expit(b + h @ W.T), np.full(14, 1 / 14)
+        h_pos, h_neg = expit(c + patterns @ W), expit(c + v_neg @ W)
+        W = W + 0.5 * (patterns.T @ h_pos / 14 - v_neg.T @ (weight[:, None] * h_neg))
+        b = b + 0.5 * (patterns.mean(axis=0) - weight @ v_neg)
+        c = c + 0.5 * (h_pos.mean(axis=0) - weight @ h_neg)
+    return W, b, c, np.array(history)
+
+table = {}
+for method in ["exact", "cd1"]:
+    W, b, c, _ = train(method)
+    log_p = log_p_tilde(states, W, b, c)
+    p = np.exp(log_p - logsumexp(log_p))
+    table[method] = np.append(p[is_pattern], p[~is_pattern].max())
+labels = ["".join(map(str, s)) for s in states[is_pattern]] + ["largest other image"]
+pd.DataFrame(table, index=labels).round(4)
+```
+
+###
+
+The exact gradient shares the probability almost evenly, 5.4% to 6.6% per pattern, while CD-1 gives one pattern 30% and four others less than 1% each, below the 0.85% of its most likely image that is not a pattern. A *spurious mode* is a region that the model makes likely but the data do not, and CD's short chains, which start at the data, rarely visit such a region to push it down.
+
+### Exercise 11
+
+Change the code to plot the average log-likelihood recorded before each step, for both methods. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-log-likelihood-gradient-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot the average log-likelihood recorded before each step, for both methods. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-11-answer
+#| echo: true
+#| fig-alt: "Line plot of the average log-likelihood of the 14 patterns over 1,500 training steps, one line for the exact gradient and one for CD-1, both rising from about -6.7, with the CD-1 line lower and more jagged."
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+def train(method):
+    rng = np.random.default_rng(1)
+    W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+    history = []
+    for _ in range(1_500):
+        log_p = log_p_tilde(states, W, b, c)
+        history.append(log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p))
+        if method == "exact":
+            v_neg, weight = states, np.exp(log_p - logsumexp(log_p))
+        else:
+            h = rng.random((14, 6)) < expit(c + patterns @ W)
+            v_neg, weight = rng.random((14, 9)) < expit(b + h @ W.T), np.full(14, 1 / 14)
+        h_pos, h_neg = expit(c + patterns @ W), expit(c + v_neg @ W)
+        W = W + 0.5 * (patterns.T @ h_pos / 14 - v_neg.T @ (weight[:, None] * h_neg))
+        b = b + 0.5 * (patterns.mean(axis=0) - weight @ v_neg)
+        c = c + 0.5 * (h_pos.mean(axis=0) - weight @ h_neg)
+    return W, b, c, np.array(history)
+
+fig, ax = plt.subplots()
+for method in ["exact", "cd1"]:
+    ax.plot(train(method)[3], label=method)
+ax.legend()
+plt.show()
+```
+
+###
+
+Both lines start at -6.705 and climb steeply over the first 400 steps or so. The CD-1 line then wobbles and levels off below the exact one, because each of its steps uses a noisy and biased estimate of the negative phase.
+
+### Exercise 12
+
+Finish the plot. Add a dashed line at log(1/14), the best average log-likelihood any model can reach. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-log-likelihood-gradient-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a dashed line at log(1/14), the best average log-likelihood any model can reach. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-log-likelihood-gradient-12-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the average log-likelihood of the 14 bars-and-stripes patterns over 1,500 training steps of a restricted Boltzmann machine, showing that the exact gradient climbs close to the dashed ceiling at log of 1/14 while contrastive divergence with one step levels off lower and wobbles."
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+def train(method):
+    rng = np.random.default_rng(1)
+    W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+    history = []
+    for _ in range(1_500):
+        log_p = log_p_tilde(states, W, b, c)
+        history.append(log_p_tilde(patterns, W, b, c).mean() - logsumexp(log_p))
+        if method == "exact":
+            v_neg, weight = states, np.exp(log_p - logsumexp(log_p))
+        else:
+            h = rng.random((14, 6)) < expit(c + patterns @ W)
+            v_neg, weight = rng.random((14, 9)) < expit(b + h @ W.T), np.full(14, 1 / 14)
+        h_pos, h_neg = expit(c + patterns @ W), expit(c + v_neg @ W)
+        W = W + 0.5 * (patterns.T @ h_pos / 14 - v_neg.T @ (weight[:, None] * h_neg))
+        b = b + 0.5 * (patterns.mean(axis=0) - weight @ v_neg)
+        c = c + 0.5 * (h_pos.mean(axis=0) - weight @ h_neg)
+    return W, b, c, np.array(history)
+
+labels = {"exact": "Exact gradient", "cd1": "Contrastive divergence, one step"}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for method in ["exact", "cd1"]:
+    ax.plot(train(method)[3], linewidth=1.5, label=labels[method])
+ax.axhline(np.log(1 / 14), color="#555555", linestyle="--", linewidth=1, label="Best possible, log(1/14)")
+fig.suptitle("Average Log-Likelihood of Bars and Stripes by Training Step", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("The exact gradient nears the ceiling, while contrastive divergence stalls below it", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Training step")
+ax.set_ylabel("Average log-likelihood of the 14 patterns")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False, loc="lower right")
+fig.text(0.01, 0.01, "Source: RBM with 9 visible and 6 hidden units, step size 0.5, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The comparison is possible only because this model is tiny: every point on both lines needed the exact log Z. *Stochastic maximum likelihood*, also called *persistent contrastive divergence*, keeps its chains running from one step to the next instead of restarting them at the data, so they can wander far enough to find spurious modes and push them down.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: the-log-likelihood-gradient-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the average log-likelihood of the 14 bars-and-stripes patterns as a small RBM trains for 1,500 steps. Training with the exact gradient climbs close to the dashed line at the best possible value, while contrastive divergence with one step levels off lower and wobbles.
+
+###
+
+Contrastive divergence is still useful for shallow models such as RBMs, and stacks of them were once used to start the training of deeper networks. It helps little for deep models directly, because their hidden units have no data to start a chain from.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add exact and contrastive divergence training of an RBM
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: the-log-likelihood-gradient-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add exact and contrastive divergence training of an RBM In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+partition-function $ git log --oneline -3
+6c1e4a2 Add exact and contrastive divergence training of an RBM
+a93f0d7 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+*Pseudolikelihood* avoids Z by fitting each variable's distribution given all the others, since the partition function cancels in any ratio of two probabilities. *Score matching* avoids it too, by matching the derivative of the log density with respect to x, on which Z has no effect.
+
+## Estimating the partition function
+
+Most ways of training around the partition function never say what Z is, yet comparing two models by their likelihood needs it, or at least the ratio of their partition functions. This section fits a density whose normalizing constant is learned as one more parameter, then estimates the RBM's log Z by importance sampling.
+
+### Exercise 1
+
+Start a new chunk that draws `x_data` and then `x_noise` as below, from one generator with seed 1. Show the mean and standard deviation of each. Render.
+
+```default
+x_data:  1,000 draws, normal, mean 1, standard deviation 0.5
+x_noise: 1,000 draws, normal, mean 0, standard deviation 2
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-partition-function-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that draws x_data and then x_noise as below, from one generator with seed 1. Show the mean and standard deviation of each. Render. x_data: 1,000 draws, normal, mean 1, standard deviation 0.5 x_noise: 1,000 draws, normal, mean 0, standard deviation 2 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x_data = rng.normal(1, 0.5, 1_000)
+x_noise = rng.normal(0, 2, 1_000)
+pd.DataFrame({
+    "mean": [x_data.mean(), x_noise.mean()],
+    "sd": [x_data.std(), x_noise.std()]
+}, index=["data", "noise"]).round(3)
+```
+
+###
+
+*Noise-contrastive estimation* (NCE) turns learning a density into learning a classifier, one that tells real data from draws of a *noise distribution* that is easy both to sample and to evaluate. The noise here is four times as spread out as the data, so it covers every place the data fall.
+
+### Exercise 2
+
+Change the code to fit the model below by noise-contrastive estimation: find the mu, s, and c that make the classifier best at telling data from noise, by maximum likelihood. Compare c with -log(s √(2π)), the value that makes the model a true density. Render.
+
+```default
+model:      log p_model(x) = -(x - mu)^2 / (2 s^2) + c
+noise:      normal, mean 0, standard deviation 2
+classifier: the chance that x is data is sigmoid(log p_model(x) - log p_noise(x))
+start:      mu = 0, s = 1, c = 0
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-partition-function-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit the model below by noise-contrastive estimation: find the mu, s, and c that make the classifier best at telling data from noise, by maximum likelihood. Compare c with -log(s √(2π)), the value that makes the model a true density. Render. model: log p_model(x) = -(x - mu)^2 / (2 s^2) + c noise: normal, mean 0, standard deviation 2 classifier: the chance that x is data is sigmoid(log p_model(x) - log p_noise(x)) start: mu = 0, s = 1, c = 0 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x_data = rng.normal(1, 0.5, 1_000)
+x_noise = rng.normal(0, 2, 1_000)
+
+def nce_loss(theta, x_data, x_noise, noise_sd):
+    mu, s, c = theta
+    def logit(x):
+        return -(x - mu) ** 2 / (2 * s ** 2) + c - stats.norm.logpdf(x, 0, noise_sd)
+    return np.logaddexp(0, -logit(x_data)).mean() + np.logaddexp(0, logit(x_noise)).mean()
+
+mu, s, c = optimize.minimize(nce_loss, [0, 1, 0], args=(x_data, x_noise, 2)).x
+pd.Series({"mu": mu, "s": s, "c": c, "normalizing_c": -np.log(abs(s) * np.sqrt(2 * np.pi))}).round(3)
+```
+
+###
+
+NCE treats c, its stand-in for -log Z, as just another parameter, and it lands at -0.216, close to the -0.232 that makes the fitted curve integrate to 1. Plain maximum likelihood could not learn c this way, because raising c raises the probability of every data point without limit.
+
+### Exercise 3
+
+Change the code to fit 10 fresh draws of data and noise, from one generator with seed 1, for each noise standard deviation of 0.25, 0.5, 2, 20, and 100. Show each root mean squared error of c against its true value, -log(0.5 √(2π)). Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-partition-function-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit 10 fresh draws of data and noise, from one generator with seed 1, for each noise standard deviation of 0.25, 0.5, 2, 20, and 100. Show each root mean squared error of c against its true value, -log(0.5 √(2π)). Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-3-answer
+#| echo: true
+def nce_loss(theta, x_data, x_noise, noise_sd):
+    mu, s, c = theta
+    def logit(x):
+        return -(x - mu) ** 2 / (2 * s ** 2) + c - stats.norm.logpdf(x, 0, noise_sd)
+    return np.logaddexp(0, -logit(x_data)).mean() + np.logaddexp(0, logit(x_noise)).mean()
+
+rng = np.random.default_rng(1)
+true_c = -np.log(0.5 * np.sqrt(2 * np.pi))
+rows = []
+for noise_sd in [0.25, 0.5, 2, 20, 100]:
+    errors = []
+    for _ in range(10):
+        x_data = rng.normal(1, 0.5, 1_000)
+        x_noise = rng.normal(0, noise_sd, 1_000)
+        c = optimize.minimize(nce_loss, [0, 1, 0], args=(x_data, x_noise, noise_sd)).x[2]
+        errors.append(c - true_c)
+    rows.append({"noise_sd": noise_sd, "rmse_of_c": np.sqrt(np.mean(np.square(errors)))})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+Of these choices, noise with standard deviation 2 estimates c best, with an error of 0.062, while noise too narrow to cover the data gives 2.884 and noise so wide that little of it lands near the data gives 0.327. Noise that is too easy to tell from the data teaches the classifier little, which is the chapter's warning about choosing a simple noise distribution.
+
+### Exercise 4
+
+Start a new chunk that rebuilds `patterns`, `states`, and the RBM from the first section, trained by the exact gradient with the same settings. Show its exact log Z, and the log Z of the same RBM with every weight and bias set to 0. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-partition-function-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that rebuilds patterns, states, and the RBM from the first section, trained by the exact gradient with the same settings. Show its exact log Z, and the log Z of the same RBM with every weight and bias set to 0. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-4-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+for _ in range(1_500):
+    log_p = log_p_tilde(states, W, b, c)
+    p = np.exp(log_p - logsumexp(log_p))
+    h_pos, h_neg = expit(c + patterns @ W), expit(c + states @ W)
+    W = W + 0.5 * (patterns.T @ h_pos / 14 - states.T @ (p[:, None] * h_neg))
+    b = b + 0.5 * (patterns.mean(axis=0) - p @ states)
+    c = c + 0.5 * (h_pos.mean(axis=0) - p @ h_neg)
+
+log_Z = logsumexp(log_p_tilde(states, W, b, c))
+log_Z0 = logsumexp(log_p_tilde(states, 0 * W, 0 * b, 0 * c))
+pd.Series({"log_Z": log_Z, "log_Z0": log_Z0, "15_log_2": 15 * np.log(2)}).round(3)
+```
+
+###
+
+With every parameter at 0, all 2^15 joint settings of the 9 visible and 6 hidden units are equally likely, so log Z0 is 15 log 2 = 10.397 without any summing. The trained model's partition function is larger by a factor of about e^26, and that ratio is what importance sampling has to estimate.
+
+### Exercise 5
+
+Change the code to estimate log Z by simple importance sampling from 50 images drawn uniformly with seed 1, using the all-zero RBM as the known distribution. Show the estimate, the exact value, how many draws were patterns, and the effective sample size. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-partition-function-5
+#| echo: false
+learnr2::question(
+  "Change the code to estimate log Z by simple importance sampling from 50 images drawn uniformly with seed 1, using the all-zero RBM as the known distribution. Show the estimate, the exact value, how many draws were patterns, and the effective sample size. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-5-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+for _ in range(1_500):
+    log_p = log_p_tilde(states, W, b, c)
+    p = np.exp(log_p - logsumexp(log_p))
+    h_pos, h_neg = expit(c + patterns @ W), expit(c + states @ W)
+    W = W + 0.5 * (patterns.T @ h_pos / 14 - states.T @ (p[:, None] * h_neg))
+    b = b + 0.5 * (patterns.mean(axis=0) - p @ states)
+    c = c + 0.5 * (h_pos.mean(axis=0) - p @ h_neg)
+log_Z = logsumexp(log_p_tilde(states, W, b, c))
+log_Z0 = logsumexp(log_p_tilde(states, 0 * W, 0 * b, 0 * c))
+
+rng = np.random.default_rng(1)
+draws = rng.integers(0, 2, (50, 9))
+log_w = log_p_tilde(draws, W, b, c) - log_p_tilde(draws, 0 * W, 0 * b, 0 * c)
+pd.Series({
+    "estimate": log_Z0 + logsumexp(log_w) - np.log(50),
+    "exact": log_Z,
+    "draws_that_are_patterns": (draws[:, None, :] == patterns).all(axis=2).any(axis=1).sum(),
+    "effective_sample_size": np.exp(2 * logsumexp(log_w) - logsumexp(2 * log_w))
+}).round(3)
+```
+
+###
+
+*Importance sampling* estimates Z1 as Z0 times the average of the weights p̃1 / p̃0 over draws from the easy distribution, and the *effective sample size*, (Σw)² / Σw², counts how many draws really carry weight. Only 1 of the 50 draws was a pattern and the effective sample size is 1.134, so the estimate, 0.414 too low, rests on a single draw.
+
+### Exercise 6
+
+Change the code to estimate log Z by annealed importance sampling, with 50 runs of 100 steps along the path below, starting from 50 uniform draws with seed 1. Show the estimate, the exact value, and the effective sample size. Render.
+
+```default
+path: the RBM with W, b, and c all multiplied by eta, for eta = 0, 0.01, ..., 1
+each step: add log p̃ at the next eta minus log p̃ at this eta to each run's log weight,
+           then take one Gibbs step at the next eta
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-partition-function-6
+#| echo: false
+learnr2::question(
+  "Change the code to estimate log Z by annealed importance sampling, with 50 runs of 100 steps along the path below, starting from 50 uniform draws with seed 1. Show the estimate, the exact value, and the effective sample size. Render. path: the RBM with W, b, and c all multiplied by eta, for eta = 0, 0.01, ..., 1 each step: add log p̃ at the next eta minus log p̃ at this eta to each run's log weight, then take one Gibbs step at the next eta In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-6-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+for _ in range(1_500):
+    log_p = log_p_tilde(states, W, b, c)
+    p = np.exp(log_p - logsumexp(log_p))
+    h_pos, h_neg = expit(c + patterns @ W), expit(c + states @ W)
+    W = W + 0.5 * (patterns.T @ h_pos / 14 - states.T @ (p[:, None] * h_neg))
+    b = b + 0.5 * (patterns.mean(axis=0) - p @ states)
+    c = c + 0.5 * (h_pos.mean(axis=0) - p @ h_neg)
+log_Z = logsumexp(log_p_tilde(states, W, b, c))
+log_Z0 = logsumexp(log_p_tilde(states, 0 * W, 0 * b, 0 * c))
+
+def ais(steps, runs, rng):
+    etas = np.linspace(0, 1, steps + 1)
+    v = rng.integers(0, 2, (runs, 9))
+    log_w = np.zeros(runs)
+    for eta, next_eta in zip(etas[:-1], etas[1:]):
+        log_w += log_p_tilde(v, next_eta * W, next_eta * b, next_eta * c) - log_p_tilde(v, eta * W, eta * b, eta * c)
+        h = rng.random((runs, 6)) < expit(next_eta * (c + v @ W))
+        v = rng.random((runs, 9)) < expit(next_eta * (b + h @ W.T))
+    return log_w
+
+log_w = ais(100, 50, np.random.default_rng(1))
+pd.Series({
+    "estimate": log_Z0 + logsumexp(log_w) - np.log(50),
+    "exact": log_Z,
+    "effective_sample_size": np.exp(2 * logsumexp(log_w) - logsumexp(2 * log_w))
+}).round(3)
+```
+
+###
+
+*Annealed importance sampling* (AIS) bridges the gap with a chain of intermediate distributions, here the RBM with its parameters scaled by a factor that rises from 0 to 1, and multiplies the many small ratios between neighbors. Neighbors are so alike that each ratio is easy to estimate, and the weights come out nearly even, an effective sample size of 44.266 out of 50, with an estimate only 0.080 too high.
+
+### Exercise 7
+
+Change the code to make 20 estimates, each from 50 runs, for 1, 3, 10, 30, 100, 300, and 1,000 steps, all from one generator with seed 1. Show the root mean squared error of the estimates for each number of steps. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-partition-function-7
+#| echo: false
+learnr2::question(
+  "Change the code to make 20 estimates, each from 50 runs, for 1, 3, 10, 30, 100, 300, and 1,000 steps, all from one generator with seed 1. Show the root mean squared error of the estimates for each number of steps. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-7-answer
+#| echo: true
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+for _ in range(1_500):
+    log_p = log_p_tilde(states, W, b, c)
+    p = np.exp(log_p - logsumexp(log_p))
+    h_pos, h_neg = expit(c + patterns @ W), expit(c + states @ W)
+    W = W + 0.5 * (patterns.T @ h_pos / 14 - states.T @ (p[:, None] * h_neg))
+    b = b + 0.5 * (patterns.mean(axis=0) - p @ states)
+    c = c + 0.5 * (h_pos.mean(axis=0) - p @ h_neg)
+log_Z = logsumexp(log_p_tilde(states, W, b, c))
+log_Z0 = logsumexp(log_p_tilde(states, 0 * W, 0 * b, 0 * c))
+
+def ais(steps, runs, rng):
+    etas = np.linspace(0, 1, steps + 1)
+    v = rng.integers(0, 2, (runs, 9))
+    log_w = np.zeros(runs)
+    for eta, next_eta in zip(etas[:-1], etas[1:]):
+        log_w += log_p_tilde(v, next_eta * W, next_eta * b, next_eta * c) - log_p_tilde(v, eta * W, eta * b, eta * c)
+        h = rng.random((runs, 6)) < expit(next_eta * (c + v @ W))
+        v = rng.random((runs, 9)) < expit(next_eta * (b + h @ W.T))
+    return log_w
+
+rng = np.random.default_rng(1)
+rows = []
+for steps in [1, 3, 10, 30, 100, 300, 1_000]:
+    log_w = ais(steps, 20 * 50, rng).reshape(20, 50)
+    estimates = log_Z0 + logsumexp(log_w, axis=1) - np.log(50)
+    rows.append({"steps": steps, "rmse": np.sqrt(np.mean((estimates - log_Z) ** 2))})
+errors = pd.DataFrame(rows)
+errors.round(3)
+```
+
+###
+
+One step is simple importance sampling, with an error of 1.002, and the error shrinks steadily to 0.017 as the path is cut into 1,000 steps. Every added step is one more Gibbs step for each run, so the accuracy is bought with computation.
+
+### Exercise 8
+
+Change the code to plot the error against the number of steps, with both axes on log scales. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-the-partition-function-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot the error against the number of steps, with both axes on log scales. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-8-answer
+#| echo: true
+#| fig-alt: "Line plot on log scales of the root mean squared error of annealed importance sampling estimates of log Z against the number of steps from 1 to 1,000, falling steadily from left to right."
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+for _ in range(1_500):
+    log_p = log_p_tilde(states, W, b, c)
+    p = np.exp(log_p - logsumexp(log_p))
+    h_pos, h_neg = expit(c + patterns @ W), expit(c + states @ W)
+    W = W + 0.5 * (patterns.T @ h_pos / 14 - states.T @ (p[:, None] * h_neg))
+    b = b + 0.5 * (patterns.mean(axis=0) - p @ states)
+    c = c + 0.5 * (h_pos.mean(axis=0) - p @ h_neg)
+log_Z = logsumexp(log_p_tilde(states, W, b, c))
+log_Z0 = logsumexp(log_p_tilde(states, 0 * W, 0 * b, 0 * c))
+
+def ais(steps, runs, rng):
+    etas = np.linspace(0, 1, steps + 1)
+    v = rng.integers(0, 2, (runs, 9))
+    log_w = np.zeros(runs)
+    for eta, next_eta in zip(etas[:-1], etas[1:]):
+        log_w += log_p_tilde(v, next_eta * W, next_eta * b, next_eta * c) - log_p_tilde(v, eta * W, eta * b, eta * c)
+        h = rng.random((runs, 6)) < expit(next_eta * (c + v @ W))
+        v = rng.random((runs, 9)) < expit(next_eta * (b + h @ W.T))
+    return log_w
+
+rng = np.random.default_rng(1)
+rows = []
+for steps in [1, 3, 10, 30, 100, 300, 1_000]:
+    log_w = ais(steps, 20 * 50, rng).reshape(20, 50)
+    estimates = log_Z0 + logsumexp(log_w, axis=1) - np.log(50)
+    rows.append({"steps": steps, "rmse": np.sqrt(np.mean((estimates - log_Z) ** 2))})
+errors = pd.DataFrame(rows)
+
+fig, ax = plt.subplots()
+ax.plot(errors["steps"], errors["rmse"], marker="o")
+ax.set_xscale("log")
+ax.set_yscale("log")
+plt.show()
+```
+
+###
+
+On log scales the points fall close to a straight line, so each tenfold increase in steps cuts the error by a roughly constant factor.
+
+### Exercise 9
+
+Finish the plot. Label the point for one step as simple importance sampling, and show the tick labels as plain numbers. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-the-partition-function-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Label the point for one step as simple importance sampling, and show the tick labels as plain numbers. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: estimating-the-partition-function-9-answer
+#| echo: true
+#| fig-alt: "Finished line plot on log scales of the root mean squared error of annealed importance sampling estimates of log Z for a small trained RBM against the number of steps from 1 to 1,000, showing the error falling steadily from about 1 with simple importance sampling at one step to about 0.02 at 1,000 steps."
+grid = np.array(list(itertools.product([0, 1], repeat=3)))
+patterns = np.unique(np.vstack([np.repeat(grid, 3, axis=1), np.tile(grid, 3)]), axis=0)
+states = np.array(list(itertools.product([0, 1], repeat=9)))
+
+def log_p_tilde(v, W, b, c):
+    return v @ b + np.logaddexp(0, c + v @ W).sum(axis=1)
+
+rng = np.random.default_rng(1)
+W, b, c = rng.normal(0, 0.5, (9, 6)), np.zeros(9), np.zeros(6)
+for _ in range(1_500):
+    log_p = log_p_tilde(states, W, b, c)
+    p = np.exp(log_p - logsumexp(log_p))
+    h_pos, h_neg = expit(c + patterns @ W), expit(c + states @ W)
+    W = W + 0.5 * (patterns.T @ h_pos / 14 - states.T @ (p[:, None] * h_neg))
+    b = b + 0.5 * (patterns.mean(axis=0) - p @ states)
+    c = c + 0.5 * (h_pos.mean(axis=0) - p @ h_neg)
+log_Z = logsumexp(log_p_tilde(states, W, b, c))
+log_Z0 = logsumexp(log_p_tilde(states, 0 * W, 0 * b, 0 * c))
+
+def ais(steps, runs, rng):
+    etas = np.linspace(0, 1, steps + 1)
+    v = rng.integers(0, 2, (runs, 9))
+    log_w = np.zeros(runs)
+    for eta, next_eta in zip(etas[:-1], etas[1:]):
+        log_w += log_p_tilde(v, next_eta * W, next_eta * b, next_eta * c) - log_p_tilde(v, eta * W, eta * b, eta * c)
+        h = rng.random((runs, 6)) < expit(next_eta * (c + v @ W))
+        v = rng.random((runs, 9)) < expit(next_eta * (b + h @ W.T))
+    return log_w
+
+rng = np.random.default_rng(1)
+rows = []
+for steps in [1, 3, 10, 30, 100, 300, 1_000]:
+    log_w = ais(steps, 20 * 50, rng).reshape(20, 50)
+    estimates = log_Z0 + logsumexp(log_w, axis=1) - np.log(50)
+    rows.append({"steps": steps, "rmse": np.sqrt(np.mean((estimates - log_Z) ** 2))})
+errors = pd.DataFrame(rows)
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(errors["steps"], errors["rmse"], marker="o", linewidth=2)
+ax.set_xscale("log")
+ax.set_yscale("log")
+ax.set_xticks(errors["steps"], labels=[f"{n:,}" for n in errors["steps"]])
+ax.set_yticks([0.02, 0.05, 0.1, 0.2, 0.5, 1], labels=["0.02", "0.05", "0.1", "0.2", "0.5", "1"])
+ax.annotate("Simple importance sampling", (1, errors["rmse"][0]), xytext=(2, errors["rmse"][0]),
+            va="center", color="#555555")
+fig.suptitle("Error in Estimating log Z by Annealed Importance Sampling", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("More intermediate distributions make the estimate of log Z steadily more accurate", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Number of annealing steps (log scale)")
+ax.set_ylabel("Root mean squared error of log Z (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: RBM trained on bars and stripes, 20 estimates of 50 runs each, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+AIS is the standard estimator of Z for undirected models, helped by an influential 2008 paper of Salakhutdinov and Murray that applied it to RBMs and deep belief networks. It costs too much to run at every training step, so it serves mainly to evaluate and compare models once they are trained.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: estimating-the-partition-function-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how far estimates of log Z for the trained RBM land from the exact value, against the number of annealing steps, with both axes on log scales. The error falls steadily, from about 1 with simple importance sampling at one step to about 0.02 at 1,000 steps.
+
+###
+
+*Bridge sampling* is the other estimator the chapter describes: instead of many intermediate distributions it uses a single one, the bridge, that overlaps well with both ends. It works better than AIS when the two ends are close, and Neal's linked importance sampling combines the two.
+
+## Summary
+
+This tutorial covered [Chapter 18: Confronting the Partition Function](https://www.deeplearningbook.org/contents/partition.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, and **Matplotlib** to train a small restricted Boltzmann machine with its exact gradient and with contrastive divergence, to fit a density by noise-contrastive estimation, and to estimate a partition function by annealed importance sampling.
+
+For annealed importance sampling, the chapter cites Radford Neal's paper, [*Annealed Importance Sampling*](https://arxiv.org/abs/physics/9803008), and for noise-contrastive estimation the paper by [Michael Gutmann and Aapo Hyvärinen](https://proceedings.mlr.press/v9/gutmann10a.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `partition-function` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your partition-function repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/partition-function/blob/main/work.qmd
+```
+
+###
+
+Your `work.qmd` measures, on a model small enough to check, the two costs the chapter describes: the bias of a cheap gradient and the variance of a cheap estimate of Z.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/partition-function/work.html
+```
+
+###
+
+The partition function is not the only obstacle to training and using generative models. The other, intractable inference about latent variables, is the subject of Chapter 19.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "partition-function")
+```
