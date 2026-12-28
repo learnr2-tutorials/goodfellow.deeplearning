@@ -1,0 +1,1132 @@
+---
+title: "Probability and Information Theory"
+subtitle: "Joint, marginal, and conditional distributions, covariance and independence, Gaussian mixtures, entropy, and the two directions of the KL divergence."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 3
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats, optimize
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 3: Probability and Information Theory](https://www.deeplearningbook.org/contents/prob.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to work with joint, marginal, and conditional distributions, to sample from a mixture of Gaussians, and to measure information with entropy and the KL divergence. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `probability-information`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Probability and Information Theory"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named probability-information. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Probability and Information Theory\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Machine learning always deals with uncertain quantities, so it needs probability even though most of computer science works with certainties. The uncertainty can come from randomness in the system itself, from variables we cannot observe, or from a model that deliberately leaves out detail.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, and `stats` and `optimize` from `scipy`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, and stats and optimize from scipy. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats, optimize
+```
+
+###
+
+**SciPy**'s statistics module holds densities, probabilities, and random draws for nearly every named distribution, and its optimization module finds the minimum of a function. **PyTorch** has its own distributions library, which deep learning code uses when it needs gradients.
+
+## Distributions, dependence and mixtures
+
+A probability distribution says how likely each possible value of a random variable is. This section builds the joint distribution of two dice by counting, then samples from a mixture of three Gaussians and asks which component produced each point.
+
+### Exercise 1
+
+Add a chunk that lists all 36 equally likely rolls of two fair dice and makes `joint`, the joint distribution of the first die and the larger of the two dice, as a table of probabilities. Show `joint` and its total. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that lists all 36 equally likely rolls of two fair dice and makes joint, the joint distribution of the first die and the larger of the two dice, as a table of probabilities. Show joint and its total. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-1-answer
+#| echo: true
+first, second = np.meshgrid(np.arange(1, 7), np.arange(1, 7), indexing="ij")
+rolls = pd.DataFrame({"first": first.ravel(), "second": second.ravel()})
+joint = pd.crosstab(rolls["first"], np.maximum(rolls["first"], rolls["second"]).rename("larger"), normalize="all")
+print(joint.round(3))
+print(joint.to_numpy().sum())
+```
+
+###
+
+A *joint distribution* gives the probability of every combination of values, and its entries sum to 1, a property called being *normalized*. The zeros below the diagonal are impossible combinations, since the larger die can never show less than the first.
+
+### Exercise 2
+
+Change the code to compute both *marginal distributions* from `joint`: the distribution of the first die alone, and the distribution of the larger die alone. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-2
+#| echo: false
+learnr2::question(
+  "Change the code to compute both marginal distributions from joint: the distribution of the first die alone, and the distribution of the larger die alone. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-2-answer
+#| echo: true
+first, second = np.meshgrid(np.arange(1, 7), np.arange(1, 7), indexing="ij")
+rolls = pd.DataFrame({"first": first.ravel(), "second": second.ravel()})
+joint = pd.crosstab(rolls["first"], np.maximum(rolls["first"], rolls["second"]).rename("larger"), normalize="all")
+pd.DataFrame({
+    "first_die": joint.sum(axis=1).to_numpy(),
+    "larger_die": joint.sum(axis=0).to_numpy()
+}, index=range(1, 7)).round(4)
+```
+
+###
+
+Summing the joint table over one variable gives the distribution of the other, and the name *marginal* comes from writing those sums in the margin of a table on paper. The larger die shows 6 with probability 0.3056, or 11 in 36, but 1 with probability only 0.0278, or 1 in 36.
+
+### Exercise 3
+
+Change the code to compute the conditional distribution of the first die given that the larger die is 6. Also check whether `joint` equals the product of the two marginal distributions. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-3
+#| echo: false
+learnr2::question(
+  "Change the code to compute the conditional distribution of the first die given that the larger die is 6. Also check whether joint equals the product of the two marginal distributions. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-3-answer
+#| echo: true
+first, second = np.meshgrid(np.arange(1, 7), np.arange(1, 7), indexing="ij")
+rolls = pd.DataFrame({"first": first.ravel(), "second": second.ravel()})
+joint = pd.crosstab(rolls["first"], np.maximum(rolls["first"], rolls["second"]).rename("larger"), normalize="all")
+print((joint[6] / joint[6].sum()).round(3))
+print(np.allclose(joint, np.outer(joint.sum(axis=1), joint.sum(axis=0))))
+```
+
+###
+
+Dividing the column for a larger die of 6 by its total gives a *conditional probability*, and knowing that the larger die is 6 raises the chance that the first die is 6 from 0.167 to 0.545. The joint table is not the product of its marginals, so the two variables are not *independent*.
+
+### Exercise 4
+
+Change the code to compute the expected value and the variance of the larger die from its distribution. Compare them with the mean and variance of the larger die in 10,000 simulated pairs of rolls, using seed 1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute the expected value and the variance of the larger die from its distribution. Compare them with the mean and variance of the larger die in 10,000 simulated pairs of rolls, using seed 1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-4-answer
+#| echo: true
+first, second = np.meshgrid(np.arange(1, 7), np.arange(1, 7), indexing="ij")
+rolls = pd.DataFrame({"first": first.ravel(), "second": second.ravel()})
+joint = pd.crosstab(rolls["first"], np.maximum(rolls["first"], rolls["second"]).rename("larger"), normalize="all")
+larger = joint.sum(axis=0)
+values = larger.index.to_numpy()
+expected = np.sum(values * larger.to_numpy())
+variance = np.sum((values - expected) ** 2 * larger.to_numpy())
+
+rng = np.random.default_rng(1)
+simulated = rng.integers(1, 7, size=(10_000, 2)).max(axis=1)
+pd.DataFrame({
+    "exact": [expected, variance],
+    "simulated": [simulated.mean(), simulated.var()]
+}, index=["expected value", "variance"]).round(3)
+```
+
+###
+
+The *expectation* is the average of the values weighted by their probabilities, 4.472, and the *variance* is the expected squared distance from it, 1.971. The simulation's 4.479 and 1.966 land close to the exact values, as averages of many random draws do.
+
+### Exercise 5
+
+Change the code to draw 10,000 values of x, uniform from -1 to 1, and 10,000 random signs s of 1 or -1, with seed 1. Show the covariance and correlation of x and y = s x, and the correlation of their absolute values. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-5
+#| echo: false
+learnr2::question(
+  "Change the code to draw 10,000 values of x, uniform from -1 to 1, and 10,000 random signs s of 1 or -1, with seed 1. Show the covariance and correlation of x and y = s x, and the correlation of their absolute values. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-5-answer
+#| echo: true
+rng = np.random.default_rng(1)
+x = rng.uniform(-1, 1, 10_000)
+s = rng.choice([-1, 1], 10_000)
+y = s * x
+pd.DataFrame({
+    "value": [np.cov(x, y)[0, 1], np.corrcoef(x, y)[0, 1], np.corrcoef(np.abs(x), np.abs(y))[0, 1]]
+}, index=["covariance of x and y", "correlation of x and y", "correlation of |x| and |y|"]).round(3)
+```
+
+###
+
+The covariance of x and y is close to 0, yet the size of y always equals the size of x, so the correlation of their absolute values is exactly 1. Zero covariance rules out only a linear relationship, while *independence* rules out every kind of relationship.
+
+### Exercise 6
+
+In your own words, what is the difference between independence and zero covariance?
+
+```{r}
+#| label: distributions-dependence-and-mixtures-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is the difference between independence and zero covariance?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Zero covariance means two variables have no linear relationship. Independence is stronger, because knowing one variable tells you nothing about the other, so independent variables always have zero covariance but variables with zero covariance, like x and y here, can still depend on each other.
+
+###
+
+The covariance matrix of a random vector holds the covariance of every pair of its elements, with each element's variance on the diagonal. Its off-diagonal zeros say only that no pair is linearly related.
+
+### Exercise 7
+
+Change the code to draw 1,500 points, with seed 1, from the mixture of three Gaussians below. Pick each point's component first, with probabilities 0.5, 0.3, and 0.2. Save the points and components as `mix`, and count the points per component. Render.
+
+```default
+component 1: mean (-4, 0), variances 0.5 and 0.5, covariance 0
+component 2: mean (0, 0), variances 0.2 and 2.0, covariance 0
+component 3: mean (4, 0), variances 1.0 and 1.0, covariance 0.8
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-7
+#| echo: false
+learnr2::question(
+  "Change the code to draw 1,500 points, with seed 1, from the mixture of three Gaussians below. Pick each point's component first, with probabilities 0.5, 0.3, and 0.2. Save the points and components as mix, and count the points per component. Render. component 1: mean (-4, 0), variances 0.5 and 0.5, covariance 0 component 2: mean (0, 0), variances 0.2 and 2.0, covariance 0 component 3: mean (4, 0), variances 1.0 and 1.0, covariance 0.8 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-7-answer
+#| echo: true
+weights = np.array([0.5, 0.3, 0.2])
+means = np.array([[-4, 0], [0, 0], [4, 0]])
+covs = np.array([[[0.5, 0], [0, 0.5]], [[0.2, 0], [0, 2.0]], [[1.0, 0.8], [0.8, 1.0]]])
+
+rng = np.random.default_rng(1)
+component = rng.choice(3, size=1_500, p=weights)
+points = np.array([rng.multivariate_normal(means[k], covs[k]) for k in component])
+mix = pd.DataFrame(points, columns=["x1", "x2"]).assign(component=component + 1)
+mix["component"].value_counts().sort_index()
+```
+
+###
+
+The component of each point is a *latent variable*, a random variable that shapes the data but that we cannot observe directly. Its probabilities, 0.5, 0.3, and 0.2, are the components' *prior* probabilities, and the counts of 752, 434, and 314 land near 750, 450, and 300.
+
+### Exercise 8
+
+Change the code to show, for each component, the number of points and the mean and variance of each coordinate, and the correlation between the two coordinates. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-8
+#| echo: false
+learnr2::question(
+  "Change the code to show, for each component, the number of points and the mean and variance of each coordinate, and the correlation between the two coordinates. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-8-answer
+#| echo: true
+weights = np.array([0.5, 0.3, 0.2])
+means = np.array([[-4, 0], [0, 0], [4, 0]])
+covs = np.array([[[0.5, 0], [0, 0.5]], [[0.2, 0], [0, 2.0]], [[1.0, 0.8], [0.8, 1.0]]])
+
+rng = np.random.default_rng(1)
+component = rng.choice(3, size=1_500, p=weights)
+points = np.array([rng.multivariate_normal(means[k], covs[k]) for k in component])
+mix = pd.DataFrame(points, columns=["x1", "x2"]).assign(component=component + 1)
+(
+    mix.groupby("component")
+    .apply(lambda g: pd.Series({
+        "n": len(g),
+        "mean_x1": g["x1"].mean(),
+        "mean_x2": g["x2"].mean(),
+        "var_x1": g["x1"].var(),
+        "var_x2": g["x2"].var(),
+        "correlation": g["x1"].corr(g["x2"])
+    }), include_groups=False)
+    .round(2)
+    .astype({"n": int})
+)
+```
+
+###
+
+Component 1 is *isotropic*, with the same variance in every direction, component 2 has a diagonal covariance with more spread along x2, and component 3 has a full covariance that tilts it. Its sample correlation of 0.80 matches the 0.8 we chose.
+
+### Exercise 9
+
+Change the code to compute, for each of the points (-4, 0), (-2, 0), (-2, 2), (2, 0), and (2, 2), the probability that it came from each of the three components. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-9
+#| echo: false
+learnr2::question(
+  "Change the code to compute, for each of the points (-4, 0), (-2, 0), (-2, 2), (2, 0), and (2, 2), the probability that it came from each of the three components. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-9-answer
+#| echo: true
+weights = np.array([0.5, 0.3, 0.2])
+means = np.array([[-4, 0], [0, 0], [4, 0]])
+covs = np.array([[[0.5, 0], [0, 0.5]], [[0.2, 0], [0, 2.0]], [[1.0, 0.8], [0.8, 1.0]]])
+
+new_points = np.array([[-4, 0], [-2, 0], [-2, 2], [2, 0], [2, 2]])
+joint = np.column_stack([
+    weights[k] * stats.multivariate_normal(means[k], covs[k]).pdf(new_points) for k in range(3)
+])
+posterior = joint / joint.sum(axis=1, keepdims=True)
+pd.DataFrame(posterior.round(3), columns=["component_1", "component_2", "component_3"],
+             index=[f"({a}, {b})" for a, b in new_points])
+```
+
+###
+
+These are *posterior* probabilities from Bayes' rule: each component's prior times its density at the point, divided by the total over all three components. The point (-2, 2) is equally far from the means of components 1 and 2, yet it goes to component 1 with probability 0.977.
+
+### Exercise 10
+
+Change the code to plot the 1,500 points of `mix`, colored by component. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the 1,500 points of mix, colored by component. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-10-answer
+#| echo: true
+#| fig-alt: "Scatter plot of 1,500 points from a mixture of three Gaussians, colored by component, with a round cluster on the left, a tall narrow cluster in the middle, and a tilted cluster on the right."
+weights = np.array([0.5, 0.3, 0.2])
+means = np.array([[-4, 0], [0, 0], [4, 0]])
+covs = np.array([[[0.5, 0], [0, 0.5]], [[0.2, 0], [0, 2.0]], [[1.0, 0.8], [0.8, 1.0]]])
+
+rng = np.random.default_rng(1)
+component = rng.choice(3, size=1_500, p=weights)
+points = np.array([rng.multivariate_normal(means[k], covs[k]) for k in component])
+mix = pd.DataFrame(points, columns=["x1", "x2"]).assign(component=component + 1)
+
+fig, ax = plt.subplots()
+for k, group in mix.groupby("component"):
+    ax.scatter(group["x1"], group["x2"], s=8, label=f"Component {k}")
+ax.legend()
+plt.show()
+```
+
+###
+
+Each color marks one component, so the plot shows the latent variable that real data would hide. Without the colors, the middle and right clusters would be hard to separate where they meet, near x1 = 1.
+
+### Exercise 11
+
+Finish the plot. Use equal scales on both axes, and make the points slightly transparent. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use equal scales on both axes, and make the points slightly transparent. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributions-dependence-and-mixtures-11-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of 1,500 points from a three-component Gaussian mixture on equal axes, colored by component, showing a round isotropic cluster on the left, an axis-aligned cluster stretched along x2 in the middle, and a cluster tilted along the diagonal on the right."
+weights = np.array([0.5, 0.3, 0.2])
+means = np.array([[-4, 0], [0, 0], [4, 0]])
+covs = np.array([[[0.5, 0], [0, 0.5]], [[0.2, 0], [0, 2.0]], [[1.0, 0.8], [0.8, 1.0]]])
+
+rng = np.random.default_rng(1)
+component = rng.choice(3, size=1_500, p=weights)
+points = np.array([rng.multivariate_normal(means[k], covs[k]) for k in component])
+mix = pd.DataFrame(points, columns=["x1", "x2"]).assign(component=component + 1)
+
+labels = {1: "1: isotropic", 2: "2: diagonal", 3: "3: full covariance"}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for k, group in mix.groupby("component"):
+    ax.scatter(group["x1"], group["x2"], s=8, alpha=0.5, label=labels[k])
+ax.set_aspect("equal")
+fig.suptitle("Samples from a Mixture of Three Gaussians", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Each component's covariance gives its cluster a shape: round, stretched, or tilted", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("x1")
+ax.set_ylabel("x2")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(title="Component", frameon=False, loc="upper left", bbox_to_anchor=(1, 1), markerscale=2)
+fig.text(0.01, 0.01, "Source: simulated mixture, 1,500 points, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+A *Gaussian mixture model* can approximate any smooth density to any accuracy we choose, given enough components. Real data never come labeled by component, so a model fitted to them has to infer the latent variable from the points alone.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows 1,500 points drawn from a mixture of three Gaussians, colored by the component that produced each one. The left cluster is round, the middle one is stretched up and down, and the right one is tilted along a diagonal, because each component has a different covariance.
+
+###
+
+**scikit-learn** fits Gaussian mixtures to unlabeled data, and the book returns to latent variables in its later chapters on structured probabilistic models.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add dice distributions and a Gaussian mixture
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: distributions-dependence-and-mixtures-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add dice distributions and a Gaussian mixture In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-information $ git log --oneline -3
+5d7a2c9 Add dice distributions and a Gaussian mixture
+1f84b03 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The chapter separates two meanings of probability: *frequentist probability*, the rate at which a repeatable event happens, and *Bayesian probability*, a degree of belief. The same rules govern both, so one set of formulas serves for dice and for a doctor's diagnosis.
+
+## Common functions and information theory
+
+Information theory measures how much information a distribution carries, and how different two distributions are. This section checks the functions that turn numbers into probabilities, computes entropy and the KL divergence, and fits one Gaussian to a two-peaked density in two different ways.
+
+### Exercise 1
+
+Start a new chunk that computes the logistic sigmoid and the softplus function at -10, -2, 0, 2, and 10. Check two identities: 1 - sigmoid(z) = sigmoid(-z), and softplus(z) - softplus(-z) = z. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that computes the logistic sigmoid and the softplus function at -10, -2, 0, 2, and 10. Check two identities: 1 - sigmoid(z) = sigmoid(-z), and softplus(z) - softplus(-z) = z. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-1-answer
+#| echo: true
+z = np.array([-10, -2, 0, 2, 10])
+sigmoid = lambda v: 1 / (1 + np.exp(-v))
+softplus = lambda v: np.log1p(np.exp(v))
+print(pd.DataFrame({"z": z, "sigmoid": sigmoid(z), "softplus": softplus(z)}).round(5))
+print(np.allclose(1 - sigmoid(z), sigmoid(-z)), np.allclose(softplus(z) - softplus(-z), z))
+```
+
+###
+
+The sigmoid squeezes any number into the interval from 0 to 1, so it can supply the probability of a Bernoulli variable, and it *saturates*, going flat, far from 0. The softplus, the log of 1 + e^z, is a smoothed version of max(0, z) that is always positive, which suits a standard deviation.
+
+### Exercise 2
+
+Change the code to draw 10,000 values of x uniformly between 0 and 1, using seed 1, and set y = x / 2. Show the heights of a density histogram of y with 10 bins from 0 to 0.5. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-2
+#| echo: false
+learnr2::question(
+  "Change the code to draw 10,000 values of x uniformly between 0 and 1, using seed 1, and set y = x / 2. Show the heights of a density histogram of y with 10 bins from 0 to 0.5. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+y = rng.uniform(0, 1, 10_000) / 2
+heights, edges = np.histogram(y, bins=10, range=(0, 0.5), density=True)
+heights.round(2)
+```
+
+###
+
+The density of y is about 2, not the 1 that x had, because halving x packs the same probability into half the width. A density changes under a transformation by the factor that the transformation stretches or shrinks space, here |dx/dy| = 2.
+
+### Exercise 3
+
+Change the code to compute the self-information, in nats and in bits, of events with probabilities 1, 0.5, 0.25, 1/6, and 0.01. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-3
+#| echo: false
+learnr2::question(
+  "Change the code to compute the self-information, in nats and in bits, of events with probabilities 1, 0.5, 0.25, 1/6, and 0.01. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-3-answer
+#| echo: true
+p = np.array([1, 0.5, 0.25, 1 / 6, 0.01])
+pd.DataFrame({"probability": p, "nats": np.log(1 / p), "bits": np.log2(1 / p)}).round(3)
+```
+
+###
+
+*Self-information*, minus the log of an event's probability, is 0 for a certain event, grows as the event gets rarer, and adds up across independent events. A fair coin landing heads carries 1 bit, or 0.693 *nats*, the unit the book uses because it takes logs to base e.
+
+### Exercise 4
+
+Change the code to compute the Shannon entropy, in nats, of a binary variable that equals 1 with probability p, for p = 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, and 0.99. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute the Shannon entropy, in nats, of a binary variable that equals 1 with probability p, for p = 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, and 0.99. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-4-answer
+#| echo: true
+p = np.array([0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99])
+pd.DataFrame({"p": p, "entropy": -(p * np.log(p) + (1 - p) * np.log(1 - p))}).round(3)
+```
+
+###
+
+*Shannon entropy* is the expected self-information of a draw, so it measures the uncertainty of a whole distribution. It peaks at 0.693 nats, the log of 2, when p = 0.5, and it falls toward 0 as the variable becomes nearly certain.
+
+### Exercise 5
+
+Change the code to compute the KL divergence in both directions between P = (0.5, 0.3, 0.2) and the uniform distribution Q on three values. Show also the entropy of P and the cross-entropy of P and Q. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-5
+#| echo: false
+learnr2::question(
+  "Change the code to compute the KL divergence in both directions between P = (0.5, 0.3, 0.2) and the uniform distribution Q on three values. Show also the entropy of P and the cross-entropy of P and Q. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-5-answer
+#| echo: true
+P = np.array([0.5, 0.3, 0.2])
+Q = np.full(3, 1 / 3)
+pd.Series({
+    "KL(P || Q)": np.sum(P * np.log(P / Q)),
+    "KL(Q || P)": np.sum(Q * np.log(Q / P)),
+    "entropy of P": -np.sum(P * np.log(P)),
+    "cross-entropy of P and Q": -np.sum(P * np.log(Q))
+}).round(4)
+```
+
+###
+
+The *KL divergence* is 0 only when two distributions match, but its two directions differ, 0.0690 against 0.0702 here, so it is not a distance in the usual sense. The *cross-entropy*, 1.0986, is the entropy of P plus the KL divergence from P to Q, so minimizing either one over Q gives the same answer.
+
+### Exercise 6
+
+Change the code to build `p`, an equal mixture of two normal densities with means -2.5 and 2.5 and standard deviation 0.8, on a grid of 1,601 points from -8 to 8. Show its total area, mean, and standard deviation. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-6
+#| echo: false
+learnr2::question(
+  "Change the code to build p, an equal mixture of two normal densities with means -2.5 and 2.5 and standard deviation 0.8, on a grid of 1,601 points from -8 to 8. Show its total area, mean, and standard deviation. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-6-answer
+#| echo: true
+grid = np.linspace(-8, 8, 1601)
+dx = grid[1] - grid[0]
+p = 0.5 * stats.norm.pdf(grid, -2.5, 0.8) + 0.5 * stats.norm.pdf(grid, 2.5, 0.8)
+mean = np.sum(grid * p) * dx
+pd.Series({
+    "area": np.sum(p) * dx,
+    "mean": mean,
+    "standard deviation": np.sqrt(np.sum((grid - mean) ** 2 * p) * dx)
+}).round(4) + 0.0
+```
+
+###
+
+The grid turns each integral into a sum of density values times the spacing of 0.01. With two separate peaks, `p` cannot be matched closely by any single Gaussian.
+
+### Exercise 7
+
+Change the code to find the normal density q that minimizes the KL divergence from `p` to q, searching over q's mean and standard deviation. Show the best mean, standard deviation, and divergence. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-7
+#| echo: false
+learnr2::question(
+  "Change the code to find the normal density q that minimizes the KL divergence from p to q, searching over q's mean and standard deviation. Show the best mean, standard deviation, and divergence. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-7-answer
+#| echo: true
+grid = np.linspace(-8, 8, 1601)
+dx = grid[1] - grid[0]
+p = 0.5 * stats.norm.pdf(grid, -2.5, 0.8) + 0.5 * stats.norm.pdf(grid, 2.5, 0.8)
+
+def kl_p_q(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(p * (np.log(p) - log_q)) * dx
+
+fit = optimize.minimize(kl_p_q, [1.0, 0.0])
+pd.Series({"mean": fit.x[0], "standard deviation": np.exp(fit.x[1]), "KL(p || q)": fit.fun}).round(4) + 0.0
+```
+
+###
+
+The best q has p's own mean, 0, and standard deviation, 2.6249. Minimizing the divergence from p to q forces q to put probability wherever p does, so q spreads across both peaks and the empty valley between them.
+
+### Exercise 8
+
+Change the code to minimize the KL divergence in the other direction, from q to `p`. Start the search once at a mean of -1 and once at a mean of 1, and show both results. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-8
+#| echo: false
+learnr2::question(
+  "Change the code to minimize the KL divergence in the other direction, from q to p. Start the search once at a mean of -1 and once at a mean of 1, and show both results. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-8-answer
+#| echo: true
+grid = np.linspace(-8, 8, 1601)
+dx = grid[1] - grid[0]
+p = 0.5 * stats.norm.pdf(grid, -2.5, 0.8) + 0.5 * stats.norm.pdf(grid, 2.5, 0.8)
+
+def kl_q_p(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(np.exp(log_q) * (log_q - np.log(p))) * dx
+
+fits = [optimize.minimize(kl_q_p, [start, 0.0]) for start in (-1.0, 1.0)]
+pd.DataFrame({
+    "start": [-1.0, 1.0],
+    "mean": [f.x[0] for f in fits],
+    "standard deviation": [np.exp(f.x[1]) for f in fits],
+    "KL(q || p)": [f.fun for f in fits]
+}).round(4)
+```
+
+###
+
+This direction punishes q for putting probability where p has little, so q settles on a single peak, the left or the right depending on where the search starts. Both answers reach the same divergence, 0.6903.
+
+### Exercise 9
+
+Change the code to show one table with two fitted q's, the one from the first direction and the one from the second direction that starts at 1. Give each fit's divergence in both directions. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: common-functions-and-information-theory-9
+#| echo: false
+learnr2::question(
+  "Change the code to show one table with two fitted q's, the one from the first direction and the one from the second direction that starts at 1. Give each fit's divergence in both directions. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-9-answer
+#| echo: true
+grid = np.linspace(-8, 8, 1601)
+dx = grid[1] - grid[0]
+p = 0.5 * stats.norm.pdf(grid, -2.5, 0.8) + 0.5 * stats.norm.pdf(grid, 2.5, 0.8)
+
+def kl_p_q(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(p * (np.log(p) - log_q)) * dx
+
+def kl_q_p(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(np.exp(log_q) * (log_q - np.log(p))) * dx
+
+fits = {
+    "minimizes KL(p || q)": optimize.minimize(kl_p_q, [1.0, 0.0]).x,
+    "minimizes KL(q || p)": optimize.minimize(kl_q_p, [1.0, 0.0]).x
+}
+pd.DataFrame({
+    name: {"mean": th[0], "standard deviation": np.exp(th[1]),
+           "KL(p || q)": kl_p_q(th), "KL(q || p)": kl_q_p(th)}
+    for name, th in fits.items()
+}).T.round(4) + 0.0
+```
+
+###
+
+Each fit wins on the divergence it minimized and loses on the other, and the single-peak q scores 8.7441 on the divergence from p. Which direction to use depends on whether an approximation must cover every peak of p or must avoid putting probability where p has none.
+
+### Exercise 10
+
+Change the code to plot `p` and the two fitted q's on the same axes. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: common-functions-and-information-theory-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot p and the two fitted q's on the same axes. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-10-answer
+#| echo: true
+#| fig-alt: "Line plot of a two-peaked density p with two fitted normal densities, one wide curve spanning both peaks and one narrow curve on the right peak."
+grid = np.linspace(-8, 8, 1601)
+dx = grid[1] - grid[0]
+p = 0.5 * stats.norm.pdf(grid, -2.5, 0.8) + 0.5 * stats.norm.pdf(grid, 2.5, 0.8)
+
+def kl_p_q(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(p * (np.log(p) - log_q)) * dx
+
+def kl_q_p(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(np.exp(log_q) * (log_q - np.log(p))) * dx
+
+wide = optimize.minimize(kl_p_q, [1.0, 0.0]).x
+narrow = optimize.minimize(kl_q_p, [1.0, 0.0]).x
+
+fig, ax = plt.subplots()
+ax.plot(grid, p, label="p")
+ax.plot(grid, stats.norm.pdf(grid, wide[0], np.exp(wide[1])), label="q minimizing KL(p || q)")
+ax.plot(grid, stats.norm.pdf(grid, narrow[0], np.exp(narrow[1])), label="q minimizing KL(q || p)")
+ax.legend()
+plt.show()
+```
+
+###
+
+The wide q is lowest exactly where p is highest, at its two peaks, and highest in the valley where p is nearly 0. The narrow q fits the right peak closely and ignores the left one entirely.
+
+### Exercise 11
+
+Finish the plot. Shade the area under `p`, and drop the vertical axis, since density values are hard to read. Add a title, a subtitle stating the main finding, an x-axis label, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: common-functions-and-information-theory-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Shade the area under p, and drop the vertical axis, since density values are hard to read. Add a title, a subtitle stating the main finding, an x-axis label, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: common-functions-and-information-theory-11-answer
+#| echo: true
+#| fig-alt: "Finished density plot of a two-peaked mixture p, shaded, with the normal density that minimizes KL of p from q spreading across both peaks and the one that minimizes KL of q from p sitting on the right peak alone."
+grid = np.linspace(-8, 8, 1601)
+dx = grid[1] - grid[0]
+p = 0.5 * stats.norm.pdf(grid, -2.5, 0.8) + 0.5 * stats.norm.pdf(grid, 2.5, 0.8)
+
+def kl_p_q(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(p * (np.log(p) - log_q)) * dx
+
+def kl_q_p(theta):
+    log_q = stats.norm.logpdf(grid, theta[0], np.exp(theta[1]))
+    return np.sum(np.exp(log_q) * (log_q - np.log(p))) * dx
+
+wide = optimize.minimize(kl_p_q, [1.0, 0.0]).x
+narrow = optimize.minimize(kl_q_p, [1.0, 0.0]).x
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.fill_between(grid, p, color="#bbbbbb", alpha=0.6, label="p, a mixture of two normals")
+ax.plot(grid, stats.norm.pdf(grid, wide[0], np.exp(wide[1])), linewidth=2, label="q minimizing KL(p || q)")
+ax.plot(grid, stats.norm.pdf(grid, narrow[0], np.exp(narrow[1])), linewidth=2, label="q minimizing KL(q || p)")
+fig.suptitle("Two Gaussian Approximations to a Two-Peaked Density", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("One direction of the KL divergence covers both peaks, the other picks one", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("x")
+ax.set_yticks([])
+ax.spines[["top", "right", "left"]].set_visible(False)
+ax.grid(True, axis="x", alpha=0.3)
+ax.legend(frameon=False, loc="upper left")
+fig.text(0.01, 0.01, "Source: computed on a grid of 1,601 points from -8 to 8", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The choice matters well beyond this example, since fitting a model by maximum likelihood minimizes the divergence from the data's distribution to the model's. Methods that approximate a hard distribution, which the book's last chapters cover, often minimize the other direction.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: common-functions-and-information-theory-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows a density with two peaks and two single normal curves fitted to it. The curve that minimizes the KL divergence from p to q is wide and covers both peaks, while the one that minimizes the divergence from q to p sits on the right peak alone.
+
+###
+
+Neither fit is wrong, since each one is the best single Gaussian by its own measure. A model that is too simple for its data has to give something up, and the direction of the divergence decides what.
+
+## Summary
+
+This tutorial covered [Chapter 3: Probability and Information Theory](https://www.deeplearningbook.org/contents/prob.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, and **Matplotlib** to work with joint, marginal, and conditional distributions, to sample from a mixture of Gaussians, and to measure information with entropy and the KL divergence.
+
+For more on information theory, the chapter recommends [*Information Theory, Inference, and Learning Algorithms*](https://www.inference.org.uk/itila/book.html) by David MacKay, which the author offers free online.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `probability-information` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your probability-information repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/probability-information/blob/main/work.qmd
+```
+
+###
+
+The chapter closes with *structured probabilistic models*, which split a joint distribution into factors that each involve only a few variables. Writing p(x, y, z) as p(x) p(y | x) p(z | y) is one example, and it needs far fewer numbers than a full table of all three.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/probability-information/work.html
+```
+
+###
+
+Probability theory gives rules for reasoning about uncertain statements, and information theory measures how much uncertainty a distribution holds. Chapter 4 adds the last of the book's mathematical tools, numerical computation.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "probability-information")
+```

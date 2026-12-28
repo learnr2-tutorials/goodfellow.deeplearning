@@ -1,0 +1,1137 @@
+---
+title: "Linear Algebra"
+subtitle: "Matrix products, inverses, norms, eigenvalues, the singular value decomposition, and principal components analysis of handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 2
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.linalg import hilbert
+from sklearn.datasets import load_digits
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 2: Linear Algebra](https://www.deeplearningbook.org/contents/linear_algebra.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to multiply and invert matrices, measure vectors, decompose matrices into eigenvalues and singular values, and compress images of handwritten digits with principal components analysis. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `linear-algebra`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Linear Algebra"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named linear-algebra. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Linear Algebra\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+The chapter teaches only the linear algebra that the rest of the book needs, and it leaves out many topics that a full course would cover. Linear algebra deals with continuous quantities, which is why many programmers, trained on discrete mathematics, meet it late.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `hilbert` from `scipy.linalg`, and `load_digits` from `sklearn.datasets`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, hilbert from scipy.linalg, and load_digits from sklearn.datasets. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.linalg import hilbert
+from sklearn.datasets import load_digits
+```
+
+###
+
+A **NumPy** array plays every role in the chapter: a scalar has no axes, a vector one, a matrix two, and a *tensor* any number. **PyTorch** and **JAX** build their own arrays on the same idea and call all of them tensors.
+
+## Matrices, inverses and norms
+
+A matrix is a grid of numbers, and most of deep learning is arithmetic on such grids. This section multiplies small matrices, solves systems of linear equations, and measures how big a vector is.
+
+### Exercise 1
+
+Add a chunk that makes the 3 by 2 matrix `A` with rows (1, 2), (3, 4), and (5, 6). Show `A`, its transpose, and both of their shapes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that makes the 3 by 2 matrix A with rows (1, 2), (3, 4), and (5, 6). Show A, its transpose, and both of their shapes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-1-answer
+#| echo: true
+A = np.array([[1, 2], [3, 4], [5, 6]])
+print(A.shape, A.T.shape)
+print(A)
+print(A.T)
+```
+
+###
+
+The transpose mirrors a matrix across its *main diagonal*, the line from the top-left entry toward the bottom right, so the entry in row i and column j moves to row j and column i. A 3 by 2 matrix becomes 2 by 3, and a column vector becomes a row.
+
+### Exercise 2
+
+Change the code to add the vector (10, 20) to every row of `A`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-2
+#| echo: false
+learnr2::question(
+  "Change the code to add the vector (10, 20) to every row of A. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-2-answer
+#| echo: true
+A = np.array([[1, 2], [3, 4], [5, 6]])
+b = np.array([10, 20])
+A + b
+```
+
+###
+
+Ordinary linear algebra adds only matrices of the same shape, entry by entry. Deep learning allows a matrix plus a vector, meaning the vector is added to each row, and calls this implied copying *broadcasting*.
+
+### Exercise 3
+
+Change the code to multiply `A` by the 2 by 3 matrix `B` with rows (1, 0, -1) and (2, 1, 0). Show the product and its shape, and also the entry-by-entry product of `A` with itself. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-3
+#| echo: false
+learnr2::question(
+  "Change the code to multiply A by the 2 by 3 matrix B with rows (1, 0, -1) and (2, 1, 0). Show the product and its shape, and also the entry-by-entry product of A with itself. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-3-answer
+#| echo: true
+A = np.array([[1, 2], [3, 4], [5, 6]])
+B = np.array([[1, 0, -1], [2, 1, 0]])
+print((A @ B).shape)
+print(A @ B)
+print(A * A)
+```
+
+###
+
+Entry (i, j) of the matrix product is the dot product of row i of `A` with column j of `B`, so the top-left entry is 1 × 1 + 2 × 2 = 5. The entry-by-entry product, the *Hadamard product*, is a different operation, which here squares each entry of `A`.
+
+### Exercise 4
+
+Change the code to show `B` times `A`, and to check whether the transpose of `A` times `B` equals the transpose of `B` times the transpose of `A`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-4
+#| echo: false
+learnr2::question(
+  "Change the code to show B times A, and to check whether the transpose of A times B equals the transpose of B times the transpose of A. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-4-answer
+#| echo: true
+A = np.array([[1, 2], [3, 4], [5, 6]])
+B = np.array([[1, 0, -1], [2, 1, 0]])
+print(B @ A)
+print(np.array_equal((A @ B).T, B.T @ A.T))
+```
+
+###
+
+Reversing the order turns a 3 by 3 product into a 2 by 2 one, so matrix multiplication is not commutative, although the dot product of two vectors is. The transpose of a product is the product of the transposes in reverse order, which is why the check prints `True`.
+
+### Exercise 5
+
+Change the code to solve M x = y, where `M` has rows (2, 1, 1), (1, 3, 2), and (1, 0, 0), and y = (4, 5, 6), once with the inverse of `M` and once with a linear solver. Check the answer. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-5
+#| echo: false
+learnr2::question(
+  "Change the code to solve M x = y, where M has rows (2, 1, 1), (1, 3, 2), and (1, 0, 0), and y = (4, 5, 6), once with the inverse of M and once with a linear solver. Check the answer. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-5-answer
+#| echo: true
+M = np.array([[2, 1, 1], [1, 3, 2], [1, 0, 0]])
+y = np.array([4, 5, 6])
+print(np.linalg.inv(M))
+x_inverse = np.linalg.inv(M) @ y
+x_solver = np.linalg.solve(M, y)
+print(x_inverse, x_solver, M @ x_solver)
+```
+
+###
+
+The inverse of `M` undoes multiplication by `M`, so multiplying both sides of M x = y by it leaves x = (6, 15, -23). Writing x as the inverse times y is mostly a tool for reasoning, because software that works with y directly usually loses less precision.
+
+### Exercise 6
+
+Change the code to use the matrix `S` with rows (2, 1, 3), (1, 3, 4), and (1, 0, 1), whose third column is the sum of the first two. Show its rank and its determinant. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-6
+#| echo: false
+learnr2::question(
+  "Change the code to use the matrix S with rows (2, 1, 3), (1, 3, 4), and (1, 0, 1), whose third column is the sum of the first two. Show its rank and its determinant. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-6-answer
+#| echo: true
+S = np.array([[2, 1, 3], [1, 3, 4], [1, 0, 1]])
+pd.DataFrame({
+    "rank": [np.linalg.matrix_rank(S)],
+    "determinant": [round(float(np.linalg.det(S)), 6)]
+})
+```
+
+###
+
+The rank, 2, counts the independent columns, because the third column is a combination of the other two and adds no new direction. When the columns of a square matrix are *linearly dependent*, the matrix is *singular*, which means it has no inverse and its determinant is 0.
+
+### Exercise 7
+
+In your own words, what is a singular matrix?
+
+```{r}
+#| label: matrices-inverses-and-norms-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is a singular matrix?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A singular matrix is a square matrix whose columns are linearly dependent, so at least one column is a combination of the others. It has no inverse, and its determinant is 0.
+
+###
+
+With a singular `S`, the products S x fill only a plane, not all of three-dimensional space. So S x = y has no solution when y is off that plane, and infinitely many when y is on it.
+
+### Exercise 8
+
+Change the code to measure the size of the vector x = (3, -4, 0, 1) in four ways: its L1 norm, its L2 norm, its max norm, and its number of nonzero entries. Show the same four for 2x. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-8
+#| echo: false
+learnr2::question(
+  "Change the code to measure the size of the vector x = (3, -4, 0, 1) in four ways: its L1 norm, its L2 norm, its max norm, and its number of nonzero entries. Show the same four for 2x. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-8-answer
+#| echo: true
+x = np.array([3, -4, 0, 1])
+pd.DataFrame({
+    "vector": ["x", "2x"],
+    "L1": [np.linalg.norm(v, 1) for v in (x, 2 * x)],
+    "L2": [np.linalg.norm(v) for v in (x, 2 * x)],
+    "max": [np.linalg.norm(v, np.inf) for v in (x, 2 * x)],
+    "nonzero": [np.count_nonzero(v) for v in (x, 2 * x)]
+})
+```
+
+###
+
+Doubling x doubles every norm but leaves 3 nonzero entries, so that count, sometimes called the L0 norm, is not a norm at all. The L1 norm grows by the same amount for every step away from zero, which makes it the usual choice when it matters whether an entry is exactly zero or merely small.
+
+### Exercise 9
+
+Change the code to build `Q`, the matrix that rotates the plane by 30 degrees. Show Qᵀ Q, the lengths of u = (1, 2) and of Q u, and the angle between u and Q u. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-9
+#| echo: false
+learnr2::question(
+  "Change the code to build Q, the matrix that rotates the plane by 30 degrees. Show Qᵀ Q, the lengths of u = (1, 2) and of Q u, and the angle between u and Q u. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-9-answer
+#| echo: true
+t = np.radians(30)
+Q = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+u = np.array([1, 2])
+Qu = Q @ u
+print(np.round(Q.T @ Q, 10))
+cos_angle = u @ Qu / (np.linalg.norm(u) * np.linalg.norm(Qu))
+print(np.linalg.norm(u), np.linalg.norm(Qu), round(np.degrees(np.arccos(cos_angle)), 6))
+```
+
+###
+
+`Q` is an *orthogonal matrix*: its columns are unit vectors at right angles, so its transpose is its inverse and it never changes a vector's length, here 2.236. The dot product of two vectors equals the product of their lengths times the cosine of the angle between them, which recovers the 30 degrees.
+
+### Exercise 10
+
+Change the code to test the chapter's warning about inverses. For Hilbert matrices H of size 2 to 12, set x to all ones and b = H x, then recover x with the inverse and with a solver. Show both errors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-10
+#| echo: false
+learnr2::question(
+  "Change the code to test the chapter's warning about inverses. For Hilbert matrices H of size 2 to 12, set x to all ones and b = H x, then recover x with the inverse and with a solver. Show both errors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-10-answer
+#| echo: true
+rows = []
+for n in range(2, 13):
+    H = hilbert(n)
+    x = np.ones(n)
+    b = H @ x
+    rows.append({
+        "n": n,
+        "inverse_error": np.linalg.norm(np.linalg.inv(H) @ b - x),
+        "solver_error": np.linalg.norm(np.linalg.solve(H, b) - x)
+    })
+errors = pd.DataFrame(rows)
+errors
+```
+
+###
+
+Both methods are exact on paper, yet the inverse's error is usually many times the solver's. Entry (i, j) of a Hilbert matrix is 1 / (i + j - 1), and its rows grow so alike as n grows that the matrix comes close to singular and magnifies every rounding error.
+
+### Exercise 11
+
+Change the code to plot both errors against the size of the matrix, with the error on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: matrices-inverses-and-norms-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot both errors against the size of the matrix, with the error on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-11-answer
+#| echo: true
+#| fig-alt: "Line plot of the error in recovering x from Hilbert systems against matrix size from 2 to 12, on a log scale, with one line for the inverse and one for the solver, both rising steeply."
+rows = []
+for n in range(2, 13):
+    H = hilbert(n)
+    x = np.ones(n)
+    b = H @ x
+    rows.append({
+        "n": n,
+        "inverse_error": np.linalg.norm(np.linalg.inv(H) @ b - x),
+        "solver_error": np.linalg.norm(np.linalg.solve(H, b) - x)
+    })
+errors = pd.DataFrame(rows)
+
+fig, ax = plt.subplots()
+ax.plot(errors["n"], errors["inverse_error"], marker="o", label="Inverse")
+ax.plot(errors["n"], errors["solver_error"], marker="s", label="Solver")
+ax.set_yscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+On a log scale each gridline is a factor of 10. Both errors climb by about 15 factors of 10, from around 10^-15 at n = 2 to more than 0.1 at n = 12.
+
+### Exercise 12
+
+Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: matrices-inverses-and-norms-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: matrices-inverses-and-norms-12-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the error in recovering x from Hilbert systems of size 2 to 12 on a log scale, showing that multiplying by the inverse gives a larger error than the linear solver, with both errors growing from about 10 to the minus 15 at size 2 to more than 0.1 at size 12."
+rows = []
+for n in range(2, 13):
+    H = hilbert(n)
+    x = np.ones(n)
+    b = H @ x
+    rows.append({
+        "n": n,
+        "inverse_error": np.linalg.norm(np.linalg.inv(H) @ b - x),
+        "solver_error": np.linalg.norm(np.linalg.solve(H, b) - x)
+    })
+errors = pd.DataFrame(rows)
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(errors["n"], errors["inverse_error"], marker="o", linewidth=2, label="Multiply b by the inverse of H")
+ax.plot(errors["n"], errors["solver_error"], marker="s", linewidth=2, label="Linear solver")
+ax.set_yscale("log")
+fig.suptitle("Error in Solving H x = b by Size of the Hilbert Matrix", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Multiplying by the inverse loses more accuracy than a linear solver", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Size of the Hilbert matrix (n by n)")
+ax.set_ylabel("Error, L2 norm (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: computed Hilbert systems with x set to all ones", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+A computer stores each number with about 16 significant digits, so a calculation can lose accuracy whenever it magnifies small rounding errors. **PyTorch** and **JAX** offer linear solvers for the same reason that **NumPy** does, and an explicit inverse is rarely the right tool in any of them.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: matrices-inverses-and-norms-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the error in recovering x from Hilbert systems of size 2 to 12, on a log scale. Both errors grow by many factors of 10 as the matrix grows, and multiplying by the inverse is less accurate than the linear solver.
+
+###
+
+The chapter's advice holds well beyond Hilbert matrices: a formula that is correct on paper can still be a poor way to compute. Solving with b in hand lets the software choose operations that keep rounding error small.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add matrix products, inverses, and norms
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: matrices-inverses-and-norms-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add matrix products, inverses, and norms In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-algebra $ git log --oneline -3
+3e1f0a7 Add matrix products, inverses, and norms
+9b2c41d Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The book writes scalars in italics, vectors as bold lowercase letters, matrices as bold capitals, and tensors in a typeface of their own. Its notation page, linked from the table of contents, lists every symbol it uses.
+
+## Decompositions and principal components
+
+A decomposition rewrites a matrix as a product of simpler matrices, which reveals properties that its grid of numbers hides. This section finds eigenvalues and singular values, solves systems that have no exact answer, and uses eigenvectors to compress images of handwritten digits.
+
+### Exercise 1
+
+Start a new chunk that finds the eigenvalues and unit eigenvectors of the symmetric matrix `A` with rows (2, 1) and (1, 2), and rebuilds `A` from them. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that finds the eigenvalues and unit eigenvectors of the symmetric matrix A with rows (2, 1) and (1, 2), and rebuilds A from them. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-1-answer
+#| echo: true
+A = np.array([[2, 1], [1, 2]])
+eigenvalues, Q = np.linalg.eigh(A)
+print(eigenvalues)
+print(Q)
+print(Q @ np.diag(eigenvalues) @ Q.T)
+```
+
+###
+
+An *eigenvector* of `A` is a direction that `A` only stretches: by 1 along (-1, 1) and by 3 along (1, 1), each scaled here to length 1. Every real symmetric matrix can be rebuilt as Q Λ Qᵀ, with its unit eigenvectors in the columns of the orthogonal matrix Q and its eigenvalues on the diagonal of Λ.
+
+### Exercise 2
+
+Change the code to evaluate xᵀ A x at 360 unit vectors x spaced evenly around the circle. Show the smallest and largest values, and the angles at which each occurs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-2
+#| echo: false
+learnr2::question(
+  "Change the code to evaluate xᵀ A x at 360 unit vectors x spaced evenly around the circle. Show the smallest and largest values, and the angles at which each occurs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-2-answer
+#| echo: true
+A = np.array([[2, 1], [1, 2]])
+degrees = np.arange(360)
+X = np.column_stack([np.cos(np.radians(degrees)), np.sin(np.radians(degrees))])
+f = np.sum((X @ A) * X, axis=1)
+pd.DataFrame({
+    "value": [round(f.min(), 6), round(f.max(), 6)],
+    "angles": [degrees[np.isclose(f, f.min())], degrees[np.isclose(f, f.max())]]
+}, index=["smallest", "largest"])
+```
+
+###
+
+On the unit circle xᵀ A x runs exactly from the smallest eigenvalue, 1, to the largest, 3, and it reaches each one along that eigenvalue's eigenvector. Both eigenvalues are positive, so `A` is *positive definite*, and xᵀ A x is positive for every nonzero x.
+
+### Exercise 3
+
+Change the code to compare the trace and the determinant of `A` with the sum and the product of its eigenvalues. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-3
+#| echo: false
+learnr2::question(
+  "Change the code to compare the trace and the determinant of A with the sum and the product of its eigenvalues. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-3-answer
+#| echo: true
+A = np.array([[2, 1], [1, 2]])
+eigenvalues = np.linalg.eigvalsh(A)
+pd.DataFrame({
+    "matrix": [np.trace(A), round(float(np.linalg.det(A)), 6)],
+    "eigenvalues": [eigenvalues.sum(), round(float(eigenvalues.prod()), 6)]
+}, index=["trace / sum", "determinant / product"])
+```
+
+###
+
+The trace, the sum of the diagonal entries, equals the sum of the eigenvalues, and the determinant equals their product. A determinant of 3 means `A` triples the area of any shape it acts on, while a determinant of 0 would flatten the plane onto a line.
+
+### Exercise 4
+
+Change the code to find the singular value decomposition of the 3 by 2 matrix `T` with rows (1, 2), (3, 4), and (5, 6). Show the factors' shapes, the singular values, and the square roots of the eigenvalues of Tᵀ T. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-4
+#| echo: false
+learnr2::question(
+  "Change the code to find the singular value decomposition of the 3 by 2 matrix T with rows (1, 2), (3, 4), and (5, 6). Show the factors' shapes, the singular values, and the square roots of the eigenvalues of Tᵀ T. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-4-answer
+#| echo: true
+T = np.array([[1, 2], [3, 4], [5, 6]])
+U, d, Vt = np.linalg.svd(T)
+print(U.shape, d.shape, Vt.shape)
+print(d)
+print(np.sqrt(np.linalg.eigvalsh(T.T @ T))[::-1])
+```
+
+###
+
+The singular value decomposition writes any real matrix, square or not, as U D Vᵀ, where U and V are orthogonal and D is diagonal. Its singular values, 9.526 and 0.514 here, equal the square roots of the eigenvalues of Tᵀ T.
+
+### Exercise 5
+
+Change the code to solve T x = y for y = (1, 2, 4), which has no exact solution, using the pseudoinverse of `T`. Compare that x with a least-squares fit, and show how far T x lands from y. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-5
+#| echo: false
+learnr2::question(
+  "Change the code to solve T x = y for y = (1, 2, 4), which has no exact solution, using the pseudoinverse of T. Compare that x with a least-squares fit, and show how far T x lands from y. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-5-answer
+#| echo: true
+T = np.array([[1, 2], [3, 4], [5, 6]])
+y = np.array([1, 2, 4])
+x_pinv = np.linalg.pinv(T) @ y
+x_lstsq = np.linalg.lstsq(T, y, rcond=None)[0]
+print(x_pinv, x_lstsq)
+print(T @ x_pinv, np.linalg.norm(T @ x_pinv - y))
+```
+
+###
+
+With more equations than unknowns there is usually no exact answer, and the *Moore-Penrose pseudoinverse* returns the x that brings T x closest to y, here a distance of 0.408. That is the least-squares solution, the same one a linear regression finds.
+
+### Exercise 6
+
+Change the code to solve Tᵀ x = (1, 2), two equations in three unknowns, with the pseudoinverse. Add (1, -2, 1), which Tᵀ sends to zero, and show that the new x also solves the system but is longer. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-6
+#| echo: false
+learnr2::question(
+  "Change the code to solve Tᵀ x = (1, 2), two equations in three unknowns, with the pseudoinverse. Add (1, -2, 1), which Tᵀ sends to zero, and show that the new x also solves the system but is longer. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-6-answer
+#| echo: true
+T = np.array([[1, 2], [3, 4], [5, 6]])
+z = np.array([1, 2])
+x_pinv = np.linalg.pinv(T.T) @ z
+x_other = x_pinv + np.array([1, -2, 1])
+for x in (x_pinv, x_other):
+    print(np.round(x, 3), T.T @ x, round(np.linalg.norm(x), 3))
+```
+
+###
+
+With fewer equations than unknowns there are infinitely many solutions, and the pseudoinverse picks the one with the smallest L2 norm, 0.913 here against 2.614. Software computes the pseudoinverse from the singular value decomposition, by taking the reciprocal of each nonzero singular value.
+
+### Exercise 7
+
+Change the code to load the handwritten digits that come with **scikit-learn** as a matrix `X` with one row per image. Show the size of `X`, its smallest and largest values, and the number of images of each digit. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-7
+#| echo: false
+learnr2::question(
+  "Change the code to load the handwritten digits that come with scikit-learn as a matrix X with one row per image. Show the size of X, its smallest and largest values, and the number of images of each digit. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-7-answer
+#| echo: true
+digits = load_digits()
+X = digits.data
+print(X.shape, X.min(), X.max())
+pd.Series(digits.target).value_counts().sort_index()
+```
+
+###
+
+Each row is an 8 by 8 image flattened into 64 numbers, and each pixel counts the inked cells in a 4 by 4 block of a 32 by 32 scan, so it runs from 0 to 16. The [scikit-learn documentation](https://scikit-learn.org/stable/datasets/toy_dataset.html#optical-recognition-of-handwritten-digits-dataset) describes the 1,797 images as the test set of a University of California, Irvine collection, far smaller than the MNIST digits of the book's first chapter.
+
+### Exercise 8
+
+Change the code to find the pixels whose value is the same in all 1,797 images. Then center `X` by subtracting each pixel's mean from its column, and show the largest column mean that is left. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-8
+#| echo: false
+learnr2::question(
+  "Change the code to find the pixels whose value is the same in all 1,797 images. Then center X by subtracting each pixel's mean from its column, and show the largest column mean that is left. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-8-answer
+#| echo: true
+X = load_digits().data
+constant = np.where(X.std(axis=0) == 0)[0]
+print(constant, X[:, constant].max(axis=0))
+X_centered = X - X.mean(axis=0)
+print(round(np.abs(X_centered.mean(axis=0)).max(), 10))
+```
+
+###
+
+Pixels 0, 32, and 39, the top-left corner and the two ends of the fifth row, are blank in every image. Principal components analysis starts from centered data, so that each component describes how images vary around the average digit.
+
+### Exercise 9
+
+Change the code to compute the eigenvalues and eigenvectors of Xᵀ X for the centered `X`, sorted from the largest eigenvalue to the smallest. Show the five largest, each one's share of the total, and how many eigenvalues are zero. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-9
+#| echo: false
+learnr2::question(
+  "Change the code to compute the eigenvalues and eigenvectors of Xᵀ X for the centered X, sorted from the largest eigenvalue to the smallest. Show the five largest, each one's share of the total, and how many eigenvalues are zero. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-9-answer
+#| echo: true
+X = load_digits().data
+X_centered = X - X.mean(axis=0)
+eigenvalues, V = np.linalg.eigh(X_centered.T @ X_centered)
+order = np.argsort(eigenvalues)[::-1]
+eigenvalues, V = eigenvalues[order], V[:, order]
+print("zero eigenvalues:", np.sum(np.isclose(eigenvalues, 0, atol=1e-6)))
+pd.DataFrame({
+    "eigenvalue": eigenvalues[:5].round(1),
+    "share": (eigenvalues[:5] / eigenvalues.sum()).round(4)
+})
+```
+
+###
+
+The three zero eigenvalues match the three blank pixels, so Xᵀ X is singular, with each blank pixel a direction in which the data never vary. The eigenvector with the largest eigenvalue is the *first principal component*, the single direction along which the digits vary most, and it carries 14.89% of the total.
+
+### Exercise 10
+
+Change the code to compress each image to 10 numbers, c = Dᵀ x, with the top 10 eigenvectors as the columns of D, and rebuild it as D c. Compare the total squared error with the sum of the 54 dropped eigenvalues. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: decompositions-and-principal-components-10
+#| echo: false
+learnr2::question(
+  "Change the code to compress each image to 10 numbers, c = Dᵀ x, with the top 10 eigenvectors as the columns of D, and rebuild it as D c. Compare the total squared error with the sum of the 54 dropped eigenvalues. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-10-answer
+#| echo: true
+X = load_digits().data
+X_centered = X - X.mean(axis=0)
+eigenvalues, V = np.linalg.eigh(X_centered.T @ X_centered)
+order = np.argsort(eigenvalues)[::-1]
+eigenvalues, V = eigenvalues[order], V[:, order]
+
+D = V[:, :10]
+codes = X_centered @ D
+rebuilt = codes @ D.T
+pd.DataFrame({
+    "code_shape": [codes.shape],
+    "squared_error": [round(float(np.sum((X_centered - rebuilt) ** 2)), 1)],
+    "dropped_eigenvalues": [round(float(eigenvalues[10:].sum()), 1)],
+    "share_kept": [round(float(eigenvalues[:10].sum() / eigenvalues.sum()), 4)]
+})
+```
+
+###
+
+The chapter derives principal components analysis by asking which decoder D, with orthonormal columns, rebuilds the points with the least total squared error, and the answer is the top eigenvectors of Xᵀ X. The error left over equals the sum of the dropped eigenvalues, so 10 numbers per image keep 73.82% of the variation in the 64 pixels.
+
+### Exercise 11
+
+Change the code to plot the share of the variation kept against the number of components, from 0 to 64. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: decompositions-and-principal-components-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot the share of the variation kept against the number of components, from 0 to 64. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-11-answer
+#| echo: true
+#| fig-alt: "Line plot of the share of variation kept against the number of principal components from 0 to 64, rising steeply at first and then flattening near 1."
+X = load_digits().data
+X_centered = X - X.mean(axis=0)
+eigenvalues = np.sort(np.linalg.eigvalsh(X_centered.T @ X_centered))[::-1]
+kept = np.concatenate([[0], np.cumsum(eigenvalues)]) / eigenvalues.sum()
+
+fig, ax = plt.subplots()
+ax.plot(np.arange(65), kept)
+plt.show()
+```
+
+###
+
+The curve climbs fast and then flattens, because the first few directions capture most of how one digit differs from another. By about 40 components it is close to the top.
+
+### Exercise 12
+
+Finish the plot. Mark the point for 10 components, and show the share as a percentage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: decompositions-and-principal-components-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the point for 10 components, and show the share as a percentage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: decompositions-and-principal-components-12-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the percentage of pixel variation kept against the number of principal components from 0 to 64 for 1,797 handwritten digits, with a marked point showing that 10 of 64 components keep 73.8 percent."
+from matplotlib.ticker import PercentFormatter
+
+X = load_digits().data
+X_centered = X - X.mean(axis=0)
+eigenvalues = np.sort(np.linalg.eigvalsh(X_centered.T @ X_centered))[::-1]
+kept = np.concatenate([[0], np.cumsum(eigenvalues)]) / eigenvalues.sum()
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(np.arange(65), kept, linewidth=2)
+ax.plot(10, kept[10], marker="o", color="#c0392b")
+ax.annotate(f"10 components: {kept[10]:.1%}", (10, kept[10]), xytext=(16, 0.62),
+            arrowprops={"arrowstyle": "-", "color": "#555555"})
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Variation Kept by Principal Components of Handwritten Digits", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Ten of the 64 directions keep nearly three quarters of the pixel variation", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Number of principal components kept")
+ax.set_ylabel("Variation kept")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: scikit-learn handwritten digits (1,797 images of 8 by 8 pixels)", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Storing 10 codes in place of 64 pixels is *lossy compression*: it saves memory at the price of some precision, and principal components analysis loses the least precision that any linear code of that length can.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: decompositions-and-principal-components-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the share of the pixel variation in 1,797 handwritten digits that is kept as the number of principal components grows from 0 to 64. The curve rises steeply and then flattens, and 10 components keep 73.8% of the variation.
+
+###
+
+Principal components analysis is a simple machine learning algorithm built from nothing but the chapter's tools: norms, the trace, orthogonal matrices, and the eigendecomposition. Chapter 13 returns to it as a probabilistic model.
+
+## Summary
+
+This tutorial covered [Chapter 2: Linear Algebra](https://www.deeplearningbook.org/contents/linear_algebra.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, **Matplotlib**, and **scikit-learn** to multiply and invert matrices, measure vectors, decompose matrices into eigenvalues and singular values, and compress images of handwritten digits with principal components analysis.
+
+For the formulas the chapter skips, the book recommends *The Matrix Cookbook* by Kaare Brandt Petersen and Michael Syskind Pedersen. For the code, see the [NumPy linear algebra reference](https://numpy.org/doc/stable/reference/routines.linalg.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `linear-algebra` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your linear-algebra repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/linear-algebra/blob/main/work.qmd
+```
+
+###
+
+The book teaches in mathematics and leaves the code to the reader. Your `work.qmd` turns the chapter's claims about inverses and principal components into results anyone can rerun.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/linear-algebra/work.html
+```
+
+###
+
+The book teaches two mathematical foundations of deep learning before anything else. Linear algebra comes first, and probability and information theory follow in Chapter 3.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "linear-algebra")
+```
