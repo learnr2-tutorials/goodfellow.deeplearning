@@ -1,0 +1,1268 @@
+---
+title: "Deep Feedforward Networks"
+subtitle: "The XOR problem, hidden layers and activation functions, back-propagation, and hidden units compared on handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 6
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from sklearn.datasets import load_digits
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 6: Deep Feedforward Networks](https://www.deeplearningbook.org/contents/mlp.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, **[PyTorch](https://docs.pytorch.org/docs/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to solve the XOR problem with the chapter's own network, watch gradient descent fail and succeed at the same task, compute gradients by back-propagation, and compare kinds of hidden units on handwritten digits. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `feedforward-networks`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Deep Feedforward Networks"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named feedforward-networks. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Deep Feedforward Networks\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A *feedforward network* passes information one way, from the input through a chain of functions to the output, with no connections that feed an output back in. The number of functions in the chain is the network's *depth*, which is where the name "deep learning" comes from.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `torch`, and `load_digits` from `sklearn.datasets`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, torch, and load_digits from sklearn.datasets. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from sklearn.datasets import load_digits
+```
+
+###
+
+**PyTorch** builds a network out of layers and computes its gradients for you, and **JAX** and **TensorFlow** are the main alternatives. The book names TensorFlow, Theano, and Torch, the Lua library that **PyTorch** grew out of, but it teaches in mathematics and leaves the code to the reader.
+
+## Learning XOR
+
+The XOR function is the smallest problem that a linear model cannot solve and a network with one hidden layer can. This section checks the chapter's hand-built network, then trains networks of the same shape and finds that most of them fail.
+
+### Exercise 1
+
+Start a new chunk that makes a matrix `X` whose rows are the XOR inputs (0, 0) and (0, 1), then (1, 0) and (1, 1), and their targets `y`, which are 1 when exactly one input is 1. Show them as a table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes a matrix X whose rows are the XOR inputs (0, 0) and (0, 1), then (1, 0) and (1, 1), and their targets y, which are 1 when exactly one input is 1. Show them as a table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-1-answer
+#| echo: true
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+y = np.array([0, 1, 1, 0])
+pd.DataFrame({"x1": X[:, 0], "x2": X[:, 1], "y": y})
+```
+
+###
+
+XOR, short for "exclusive or," is 1 when one input or the other is 1, but not both. The chapter trains on these four points and judges the network on the same four, so the whole task is to fit them, with no question of how well the network generalizes.
+
+### Exercise 2
+
+Change the code to fit a linear model, x1 w1 + x2 w2 + b, to the four points by least squares. Show the fitted w1, w2, and b, the four predictions, and the mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit a linear model, x1 w1 + x2 w2 + b, to the four points by least squares. Show the fitted w1, w2, and b, the four predictions, and the mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-2-answer
+#| echo: true
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+y = np.array([0, 1, 1, 0])
+X1 = np.column_stack([X, np.ones(4)])
+coefficients = np.linalg.lstsq(X1, y, rcond=None)[0]
+predictions = X1 @ coefficients
+print(np.round(coefficients, 6) + 0.0)
+print(np.round(predictions, 6) + 0.0, round(np.mean((predictions - y) ** 2), 6))
+```
+
+###
+
+The best linear fit sets both weights to 0 and predicts 0.5 for every point, for a mean squared error of 0.25. A linear model gives x2 one fixed coefficient, but XOR needs the output to rise with x2 when x1 is 0 and to fall with x2 when x1 is 1.
+
+### Exercise 3
+
+Change the code to start the chapter's network. Make `W` with rows (1, 1) and (1, 1) and `c` = (0, -1), and show X W + c, the first layer's values for each input before any activation. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-3
+#| echo: false
+learnr2::question(
+  "Change the code to start the chapter's network. Make W with rows (1, 1) and (1, 1) and c = (0, -1), and show X W + c, the first layer's values for each input before any activation. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-3-answer
+#| echo: true
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+W = np.array([[1, 1], [1, 1]])
+c = np.array([0, -1])
+X @ W + c
+```
+
+###
+
+Each row is an *affine transformation* of one input, a matrix product plus a bias vector. The four rows (0, -1), (1, 0), (1, 0), and (2, 1) lie on one line of slope 1, and along that line the target goes 0, 1, 1, 0, rising and then falling, which no linear function can do.
+
+### Exercise 4
+
+Change the code to finish the chapter's network. Set every negative value of X W + c to 0, call the result `h`, and multiply `h` by `w` = (1, -2), with output bias 0. Show `h` and the four outputs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-4
+#| echo: false
+learnr2::question(
+  "Change the code to finish the chapter's network. Set every negative value of X W + c to 0, call the result h, and multiply h by w = (1, -2), with output bias 0. Show h and the four outputs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-4-answer
+#| echo: true
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+W = np.array([[1, 1], [1, 1]])
+c = np.array([0, -1])
+w = np.array([1, -2])
+h = np.maximum(0, X @ W + c)
+print(h)
+print(h @ w + 0)
+```
+
+###
+
+The function max(0, z) is the *rectified linear unit*, or ReLU, an *activation function*: a fixed nonlinear function applied to each entry after the affine step. It sends (0, 1) and (1, 0) to the same point, h = (1, 0), and in that new space the linear output h1 - 2 h2 gets all four targets exactly right.
+
+### Exercise 5
+
+Change the code to remove the activation: multiply X W + c by `w` directly. Show those four outputs, and the outputs of the single linear model with weights W w and bias c · w. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-5
+#| echo: false
+learnr2::question(
+  "Change the code to remove the activation: multiply X W + c by w directly. Show those four outputs, and the outputs of the single linear model with weights W w and bias c · w. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-5-answer
+#| echo: true
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+W = np.array([[1, 1], [1, 1]])
+c = np.array([0, -1])
+w = np.array([1, -2])
+print((X @ W + c) @ w)
+print(X @ (W @ w) + c @ w)
+```
+
+###
+
+Both give (2, 1, 1, 0), because two linear layers in a row are one linear layer, here with weights (-1, -1) and bias 2. That is why a hidden layer needs a nonlinear activation, and the ReLU is the chapter's default because it is so close to linear that the network stays easy to optimize.
+
+### Exercise 6
+
+Change the code to train a network of the same shape in **PyTorch**, with two ReLU hidden units, by gradient descent on the mean squared error. Use seed 1, learning rate 0.3, and 600 steps. Show the final loss and outputs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-6
+#| echo: false
+learnr2::question(
+  "Change the code to train a network of the same shape in PyTorch, with two ReLU hidden units, by gradient descent on the mean squared error. Use seed 1, learning rate 0.3, and 600 steps. Show the final loss and outputs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-6-answer
+#| echo: true
+X = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=torch.float32)
+y = torch.tensor([[0], [1], [1], [0]], dtype=torch.float32)
+
+torch.manual_seed(1)
+net = torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.ReLU(), torch.nn.Linear(2, 1))
+optimizer = torch.optim.SGD(net.parameters(), lr=0.3)
+for step in range(600):
+    optimizer.zero_grad()
+    loss = torch.mean((net(X) - y) ** 2)
+    loss.backward()
+    optimizer.step()
+print(round(loss.item(), 3))
+print(net(X).detach().numpy().round(2))
+```
+
+###
+
+Training failed: the loss is stuck at 0.25 and every output is about 0.5, the linear model's answer. A network's loss is not convex the way a linear model's is, so gradient descent has no guarantee of finding the best weights, and where it ends depends on where it starts.
+
+### Exercise 7
+
+Change the code to show the first layer's values, X W + c, for the four inputs twice: once at the starting weights, before training, and once after training. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-7
+#| echo: false
+learnr2::question(
+  "Change the code to show the first layer's values, X W + c, for the four inputs twice: once at the starting weights, before training, and once after training. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-7-answer
+#| echo: true
+X = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=torch.float32)
+y = torch.tensor([[0], [1], [1], [0]], dtype=torch.float32)
+
+torch.manual_seed(1)
+net = torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.ReLU(), torch.nn.Linear(2, 1))
+print(net[0](X).detach().numpy().round(2))
+optimizer = torch.optim.SGD(net.parameters(), lr=0.3)
+for step in range(600):
+    optimizer.zero_grad()
+    loss = torch.mean((net(X) - y) ** 2)
+    loss.backward()
+    optimizer.step()
+print(net[0](X).detach().numpy().round(2))
+```
+
+###
+
+The first unit starts negative on all four inputs, so its ReLU outputs 0 and passes back a gradient of 0, and its weights never move. A ReLU cannot learn from examples on which it is inactive, which is why the chapter suggests starting its bias slightly above 0, at 0.1 for example.
+
+### Exercise 8
+
+Change the code to repeat the training for seeds 1 to 20, once with 2 hidden units and once with 8. Count, for each size, how many runs end at each final loss, rounded to three decimals. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-xor-8
+#| echo: false
+learnr2::question(
+  "Change the code to repeat the training for seeds 1 to 20, once with 2 hidden units and once with 8. Count, for each size, how many runs end at each final loss, rounded to three decimals. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-8-answer
+#| echo: true
+X = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=torch.float32)
+y = torch.tensor([[0], [1], [1], [0]], dtype=torch.float32)
+
+def train_xor(seed, width):
+    torch.manual_seed(seed)
+    net = torch.nn.Sequential(torch.nn.Linear(2, width), torch.nn.ReLU(), torch.nn.Linear(width, 1))
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.3)
+    losses = []
+    for step in range(600):
+        optimizer.zero_grad()
+        loss = torch.mean((net(X) - y) ** 2)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return losses
+
+runs = pd.DataFrame([
+    {"hidden_units": width, "final_loss": round(train_xor(seed, width)[-1], 3) + 0.0}
+    for width in (2, 8) for seed in range(1, 21)
+])
+pd.crosstab(runs["hidden_units"], runs["final_loss"])
+```
+
+###
+
+With 2 hidden units only 3 of the 20 starts solve XOR, while with 8 units 19 do. The failures stall at exactly 1/4, 1/6, or 1/8, the losses of a network that gives a group of points it cannot tell apart one shared output, their average target.
+
+### Exercise 9
+
+Change the code to plot the loss at every step for the 20 runs with 2 hidden units, one line per seed. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: learning-xor-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the loss at every step for the 20 runs with 2 hidden units, one line per seed. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-9-answer
+#| echo: true
+#| fig-alt: "Line plot of training loss against step, from 0 to 600, for 20 networks with two hidden units, with losses starting as high as about 2.2, falling within a few steps, and then flattening near 0.25, 0.17, 0.12, or 0."
+X = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=torch.float32)
+y = torch.tensor([[0], [1], [1], [0]], dtype=torch.float32)
+
+def train_xor(seed, width):
+    torch.manual_seed(seed)
+    net = torch.nn.Sequential(torch.nn.Linear(2, width), torch.nn.ReLU(), torch.nn.Linear(width, 1))
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.3)
+    losses = []
+    for step in range(600):
+        optimizer.zero_grad()
+        loss = torch.mean((net(X) - y) ** 2)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return losses
+
+curves = {seed: train_xor(seed, 2) for seed in range(1, 21)}
+
+fig, ax = plt.subplots()
+for seed, losses in curves.items():
+    ax.plot(losses)
+plt.show()
+```
+
+###
+
+The first losses, up to about 2.2, squash the interesting part into a strip at the bottom, where most lines go flat after a few dozen steps and a few keep falling to 0. Gradient descent does not stop at the best minimum, it follows the slope until the slope disappears.
+
+### Exercise 10
+
+Finish the plot. Show losses from 0 to 0.4, with solved runs in color and stalled runs in gray. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: learning-xor-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show losses from 0 to 0.4, with solved runs in color and stalled runs in gray. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learning-xor-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of training loss against step for 20 XOR networks with two hidden units, showing that only 3 of the 20 random starts fall to a loss of 0 while the rest stall at 1/4, 1/6, or 1/8."
+X = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=torch.float32)
+y = torch.tensor([[0], [1], [1], [0]], dtype=torch.float32)
+
+def train_xor(seed, width):
+    torch.manual_seed(seed)
+    net = torch.nn.Sequential(torch.nn.Linear(2, width), torch.nn.ReLU(), torch.nn.Linear(width, 1))
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.3)
+    losses = []
+    for step in range(600):
+        optimizer.zero_grad()
+        loss = torch.mean((net(X) - y) ** 2)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return losses
+
+curves = {seed: train_xor(seed, 2) for seed in range(1, 21)}
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for seed, losses in curves.items():
+    solved = losses[-1] < 0.01
+    ax.plot(losses, color="#1f77b4" if solved else "#aaaaaa", linewidth=2 if solved else 1.2,
+            label="Solved XOR" if solved else "Stalled")
+handles, labels = ax.get_legend_handles_labels()
+ax.legend([handles[labels.index(name)] for name in ("Solved XOR", "Stalled")], ["Solved XOR", "Stalled"], frameon=False)
+ax.set_ylim(0, 0.4)
+for level, name in [(1 / 4, "1/4"), (1 / 6, "1/6"), (1 / 8, "1/8")]:
+    ax.text(610, level, name, va="center", fontsize=9, color="#555555")
+fig.suptitle("Training Loss by Step for 20 XOR Networks with Two Hidden Units", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Only 3 of 20 random starts solve XOR, and the rest stall at a loss of 1/4, 1/6, or 1/8", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Gradient descent step")
+ax.set_ylabel("Mean squared error")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: XOR inputs, PyTorch seeds 1 to 20, learning rate 0.3", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The chapter's hand-built solution sits at a global minimum of this loss, and gradient descent can find it or one of many equivalent solutions. Whether it does depends on the starting weights, and the chapter's advice is to start them at small random values and to give the network more units than the bare minimum.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: learning-xor-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the training loss at each of 600 steps for 20 networks with two hidden units, each started from a different seed. Only 3 of them fall to a loss of 0 and solve XOR, and the other 17 stall at 1/4, 1/6, or 1/8.
+
+###
+
+Marvin Minsky and other critics pointed to the linear model's failure on XOR, and that failure turned many researchers against neural networks as a whole. Learning a function like XOR took a hidden layer and an efficient way to compute the gradient through it, which arrived with back-propagation in the 1980s.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add the XOR network
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: learning-xor-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add the XOR network In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+feedforward-networks $ git log --oneline -3
+5c2e8a1 Add the XOR network
+a17d3f0 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Mean squared error suits XOR here only because it keeps the arithmetic simple. For binary or categorical targets the chapter recommends the cross-entropy, the negative log-likelihood, because its log undoes the exponential inside a sigmoid or softmax output and keeps the gradient large when the model is wrong.
+
+## Back-propagation and hidden units
+
+Back-propagation computes the gradient of a network's cost with respect to every weight in one backward pass. This section codes it by hand for a small network on handwritten digits, checks it two other ways, and then compares three kinds of hidden units.
+
+### Exercise 1
+
+Start a new chunk that loads the **scikit-learn** digits and divides the pixels by 16. Shuffle the 1,797 images with seed 1, keep the first 1,297 for training and the last 500 for validation, and show the number of each digit in the validation set. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the scikit-learn digits and divides the pixels by 16. Shuffle the 1,797 images with seed 1, keep the first 1,297 for training and the last 500 for validation, and show the number of each digit in the validation set. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-1-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+y = digits.target
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+print(X.shape, X.min(), X.max())
+pd.Series(y[valid]).value_counts().sort_index()
+```
+
+###
+
+The book's examples use MNIST, 70,000 images of 28 by 28 pixels, and these 1,797 images of 8 by 8 pixels are a small stand-in that trains in a fraction of a second. Dividing by 16 puts every pixel between 0 and 1, and each digit appears between 44 and 59 times among the 500 validation images.
+
+### Exercise 2
+
+Change the code to run the chapter's example network forward on the training images, with the settings below. Show the cross-entropy, the total cost J, and the share of hidden values that are 0. Render.
+
+```default
+W1: 64 by 16, W2: 16 by 10, entries normal with standard deviation 0.1, seed 1
+hidden layer H = max(0, X W1), no biases
+logits H W2, softmax over the 10 classes
+J = mean cross-entropy + 0.001 × (sum of squared entries of W1 and W2)
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-2
+#| echo: false
+learnr2::question(
+  "Change the code to run the chapter's example network forward on the training images, with the settings below. Show the cross-entropy, the total cost J, and the share of hidden values that are 0. Render. W1: 64 by 16, W2: 16 by 10, entries normal with standard deviation 0.1, seed 1 hidden layer H = max(0, X W1), no biases logits H W2, softmax over the 10 classes J = mean cross-entropy + 0.001 × (sum of squared entries of W1 and W2) In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-2-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+y = digits.target
+order = np.random.default_rng(1).permutation(len(y))
+X_train, y_train = X[order[:1297]], y[order[:1297]]
+
+rng = np.random.default_rng(1)
+W1 = rng.normal(0, 0.1, (64, 16))
+W2 = rng.normal(0, 0.1, (16, 10))
+lam = 0.001
+
+U1 = X_train @ W1
+H = np.maximum(0, U1)
+U2 = H @ W2
+q = np.exp(U2 - U2.max(axis=1, keepdims=True))
+q = q / q.sum(axis=1, keepdims=True)
+J_mle = -np.mean(np.log(q[np.arange(len(y_train)), y_train]))
+J = J_mle + lam * (np.sum(W1 ** 2) + np.sum(W2 ** 2))
+print(round(J_mle, 4), round(J, 4), round(np.mean(H == 0), 3))
+```
+
+###
+
+Running the network from input to cost is *forward propagation*. With small random weights the softmax gives every class a probability near 1/10, so the cross-entropy starts near log 10 = 2.3026, and about half of the hidden values are 0 because each ReLU is inactive on about half the images.
+
+### Exercise 3
+
+Change the code to compute the gradients of J with respect to `W1` and `W2` by hand with back-propagation: start from the gradient on the logits and work backward through each layer. Show each gradient's shape and largest absolute entry. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-3
+#| echo: false
+learnr2::question(
+  "Change the code to compute the gradients of J with respect to W1 and W2 by hand with back-propagation: start from the gradient on the logits and work backward through each layer. Show each gradient's shape and largest absolute entry. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-3-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+y = digits.target
+order = np.random.default_rng(1).permutation(len(y))
+X_train, y_train = X[order[:1297]], y[order[:1297]]
+
+rng = np.random.default_rng(1)
+W1 = rng.normal(0, 0.1, (64, 16))
+W2 = rng.normal(0, 0.1, (16, 10))
+lam = 0.001
+
+U1 = X_train @ W1
+H = np.maximum(0, U1)
+U2 = H @ W2
+q = np.exp(U2 - U2.max(axis=1, keepdims=True))
+q = q / q.sum(axis=1, keepdims=True)
+
+G = (q - np.eye(10)[y_train]) / len(y_train)
+grad_W2 = H.T @ G + 2 * lam * W2
+G_hidden = (G @ W2.T) * (U1 > 0)
+grad_W1 = X_train.T @ G_hidden + 2 * lam * W1
+print(grad_W1.shape, round(np.abs(grad_W1).max(), 6))
+print(grad_W2.shape, round(np.abs(grad_W2).max(), 6))
+```
+
+###
+
+The gradient on the logits is the softmax output minus the one-hot label, averaged over the images, and the chain rule carries it back through W2 and then through the ReLU, which zeroes it wherever a unit was inactive. Weight decay is a second path from J to each weight matrix, and it adds 2λW to that matrix's gradient.
+
+### Exercise 4
+
+Change the code to compute the same two gradients with **PyTorch**'s automatic differentiation, in 64-bit floats, and check that no entry differs from the hand-coded gradients by more than 10^-12. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute the same two gradients with PyTorch's automatic differentiation, in 64-bit floats, and check that no entry differs from the hand-coded gradients by more than 10^-12. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-4-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+y = digits.target
+order = np.random.default_rng(1).permutation(len(y))
+X_train, y_train = X[order[:1297]], y[order[:1297]]
+
+rng = np.random.default_rng(1)
+W1 = rng.normal(0, 0.1, (64, 16))
+W2 = rng.normal(0, 0.1, (16, 10))
+lam = 0.001
+
+U1 = X_train @ W1
+H = np.maximum(0, U1)
+U2 = H @ W2
+q = np.exp(U2 - U2.max(axis=1, keepdims=True))
+q = q / q.sum(axis=1, keepdims=True)
+G = (q - np.eye(10)[y_train]) / len(y_train)
+grad_W2 = H.T @ G + 2 * lam * W2
+grad_W1 = X_train.T @ ((G @ W2.T) * (U1 > 0)) + 2 * lam * W1
+
+W1_t = torch.tensor(W1, requires_grad=True)
+W2_t = torch.tensor(W2, requires_grad=True)
+logits = torch.relu(torch.tensor(X_train) @ W1_t) @ W2_t
+J_t = (torch.nn.functional.cross_entropy(logits, torch.tensor(y_train))
+       + lam * (W1_t.pow(2).sum() + W2_t.pow(2).sum()))
+J_t.backward()
+print(np.abs(W1_t.grad.numpy() - grad_W1).max() < 1e-12, np.abs(W2_t.grad.numpy() - grad_W2).max() < 1e-12)
+```
+
+###
+
+The two methods agree to within rounding error, far below 10^-12. **PyTorch** records each operation as the forward pass runs and then walks that graph in reverse, and *back-propagation* is only this way of computing the gradient, while a separate algorithm, such as gradient descent, uses the gradient to learn.
+
+### Exercise 5
+
+Change the code to check the hand-coded gradient by finite differences: nudge each of four entries of `W1`, (20, 0), (28, 5), (36, 9), and (44, 15), up and down by 10^-6, and compare the change in J with the gradient. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-5
+#| echo: false
+learnr2::question(
+  "Change the code to check the hand-coded gradient by finite differences: nudge each of four entries of W1, (20, 0), (28, 5), (36, 9), and (44, 15), up and down by 10^-6, and compare the change in J with the gradient. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-5-answer
+#| echo: true
+digits = load_digits()
+X = digits.data / 16
+y = digits.target
+order = np.random.default_rng(1).permutation(len(y))
+X_train, y_train = X[order[:1297]], y[order[:1297]]
+
+rng = np.random.default_rng(1)
+W1 = rng.normal(0, 0.1, (64, 16))
+W2 = rng.normal(0, 0.1, (16, 10))
+lam = 0.001
+
+def cost(W1, W2):
+    U2 = np.maximum(0, X_train @ W1) @ W2
+    log_q = U2 - U2.max(axis=1, keepdims=True)
+    log_q = log_q - np.log(np.exp(log_q).sum(axis=1, keepdims=True))
+    return -np.mean(log_q[np.arange(len(y_train)), y_train]) + lam * (np.sum(W1 ** 2) + np.sum(W2 ** 2))
+
+U1 = X_train @ W1
+H = np.maximum(0, U1)
+U2 = H @ W2
+q = np.exp(U2 - U2.max(axis=1, keepdims=True))
+q = q / q.sum(axis=1, keepdims=True)
+G = (q - np.eye(10)[y_train]) / len(y_train)
+grad_W1 = X_train.T @ ((G @ W2.T) * (U1 > 0)) + 2 * lam * W1
+
+rows = []
+for i, j in [(20, 0), (28, 5), (36, 9), (44, 15)]:
+    nudge = np.zeros_like(W1)
+    nudge[i, j] = 1e-6
+    rows.append({"entry": f"W1[{i}, {j}]", "back_propagation": grad_W1[i, j],
+                 "finite_difference": (cost(W1 + nudge, W2) - cost(W1 - nudge, W2)) / 2e-6})
+pd.DataFrame(rows).round(6)
+```
+
+###
+
+Finite differences agree to every digit shown, but each entry costs two extra forward passes, so all 64 × 16 + 16 × 10 = 1,184 weights would take 2,368 of them. Back-propagation gets every entry of the gradient for about the cost of one forward pass, because it stores each intermediate value once and reuses it, a strategy called dynamic programming.
+
+### Exercise 6
+
+In your own words, what is back-propagation?
+
+```{r}
+#| label: back-propagation-and-hidden-units-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is back-propagation?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Back-propagation is a way of computing the gradient of a cost with respect to every weight in a network, by applying the chain rule backward from the output and reusing the values stored on the forward pass. It only computes the gradient. A separate algorithm, such as gradient descent, uses that gradient to train the network.
+
+###
+
+The chain rule behind back-propagation dates from the seventeenth century, and applying it to train neural networks was proposed by Paul Werbos in 1981 and then rediscovered several times in the mid-1980s. The core algorithm has barely changed since, and most later gains came from larger datasets and larger networks.
+
+### Exercise 7
+
+Change the code to find the slope of three activation functions, the ReLU, the logistic sigmoid, and tanh, at z = -4, -2, 0, 2, and 4, using **PyTorch**'s automatic differentiation. Show them as a table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-7
+#| echo: false
+learnr2::question(
+  "Change the code to find the slope of three activation functions, the ReLU, the logistic sigmoid, and tanh, at z = -4, -2, 0, 2, and 4, using PyTorch's automatic differentiation. Show them as a table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-7-answer
+#| echo: true
+z = torch.tensor([-4.0, -2.0, 0.0, 2.0, 4.0], requires_grad=True)
+slopes = {}
+for name, g in [("relu", torch.relu), ("sigmoid", torch.sigmoid), ("tanh", torch.tanh)]:
+    slopes[name] = torch.autograd.grad(g(z).sum(), z)[0].numpy().round(4)
+pd.DataFrame(slopes, index=z.detach().numpy())
+```
+
+###
+
+The sigmoid's slope is at most 0.25, at z = 0, and falls to 0.0177 at z = 4, so a sigmoid unit far from 0 *saturates* and passes back almost no gradient. The ReLU's slope is 1 wherever the unit is active, and at exactly 0, where it has no derivative, **PyTorch** returns 0, one of its two one-sided slopes.
+
+### Exercise 8
+
+Change the code to train a **PyTorch** network on the training digits, with 32 ReLU hidden units, by full-batch gradient descent on the cross-entropy. Use seed 1, learning rate 0.5, and 200 steps. Show the final loss and the training and validation accuracy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-8
+#| echo: false
+learnr2::question(
+  "Change the code to train a PyTorch network on the training digits, with 32 ReLU hidden units, by full-batch gradient descent on the cross-entropy. Use seed 1, learning rate 0.5, and 200 steps. Show the final loss and the training and validation accuracy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-8-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+torch.manual_seed(1)
+net = torch.nn.Sequential(torch.nn.Linear(64, 32), torch.nn.ReLU(), torch.nn.Linear(32, 10))
+optimizer = torch.optim.SGD(net.parameters(), lr=0.5)
+for step in range(200):
+    optimizer.zero_grad()
+    loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+    loss.backward()
+    optimizer.step()
+with torch.no_grad():
+    accuracy = [(net(X[rows]).argmax(axis=1) == y[rows]).float().mean().item() for rows in (train, valid)]
+print(round(loss.item(), 2), np.round(accuracy, 2))
+```
+
+###
+
+After 200 steps the network gets about 98% of the training images and 97% of the validation images right. The chapter says that the kind of hidden unit and the width of a layer are chosen the same way, by trying them and watching the error on a validation set.
+
+### Exercise 9
+
+Change the code to train the same network three times, with ReLU, logistic sigmoid, and tanh hidden units, and show each one's final training loss and validation accuracy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-9
+#| echo: false
+learnr2::question(
+  "Change the code to train the same network three times, with ReLU, logistic sigmoid, and tanh hidden units, and show each one's final training loss and validation accuracy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-9-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+def fit(activation, width):
+    torch.manual_seed(1)
+    net = torch.nn.Sequential(torch.nn.Linear(64, width), activation(), torch.nn.Linear(width, 10))
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.5)
+    for step in range(200):
+        optimizer.zero_grad()
+        loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+        loss.backward()
+        optimizer.step()
+    with torch.no_grad():
+        accuracy = (net(X[valid]).argmax(axis=1) == y[valid]).float().mean().item()
+    return {"training_loss": round(loss.item(), 2), "validation_accuracy": round(accuracy, 2)}
+
+units = {"ReLU": torch.nn.ReLU, "Sigmoid": torch.nn.Sigmoid, "Tanh": torch.nn.Tanh}
+pd.DataFrame({name: fit(activation, 32) for name, activation in units.items()}).T
+```
+
+###
+
+With the same seed, step size, and number of steps, ReLU and tanh units both reach about 97%, while sigmoid units reach only about 90% and keep a training loss about five times larger. Sigmoid units go flat over most of their range, which is why the chapter discourages them as hidden units, and tanh, which equals 2 σ(2z) - 1, does better because it behaves like the identity near 0.
+
+### Exercise 10
+
+Change the code to train all three kinds of hidden unit at widths of 2, 4, 8, 16, 32, and 64 units, and show the validation accuracy as a table with one row per width and one column per kind. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: back-propagation-and-hidden-units-10
+#| echo: false
+learnr2::question(
+  "Change the code to train all three kinds of hidden unit at widths of 2, 4, 8, 16, 32, and 64 units, and show the validation accuracy as a table with one row per width and one column per kind. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-10-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+def fit(activation, width):
+    torch.manual_seed(1)
+    net = torch.nn.Sequential(torch.nn.Linear(64, width), activation(), torch.nn.Linear(width, 10))
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.5)
+    for step in range(200):
+        optimizer.zero_grad()
+        loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+        loss.backward()
+        optimizer.step()
+    with torch.no_grad():
+        return (net(X[valid]).argmax(axis=1) == y[valid]).float().mean().item()
+
+units = {"ReLU": torch.nn.ReLU, "Sigmoid": torch.nn.Sigmoid, "Tanh": torch.nn.Tanh}
+widths = [2, 4, 8, 16, 32, 64]
+accuracy = pd.DataFrame({name: [fit(activation, width) for width in widths] for name, activation in units.items()},
+                        index=pd.Index(widths, name="width"))
+accuracy.round(2)
+```
+
+###
+
+With only 2 units every kind does badly, and from 8 units on ReLU and tanh units pass 95% while sigmoid units never get past about 90%. One hidden layer can represent any function given enough units, but the chapter notes that deeper networks often need far fewer units than a single wide layer.
+
+### Exercise 11
+
+Change the code to plot validation accuracy against the number of hidden units, with one line for each kind of hidden unit. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: back-propagation-and-hidden-units-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot validation accuracy against the number of hidden units, with one line for each kind of hidden unit. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-11-answer
+#| echo: true
+#| fig-alt: "Line plot of validation accuracy against the number of hidden units from 2 to 64, with one line each for ReLU, sigmoid, and tanh units, all rising and flattening, with the sigmoid line lowest beyond 2 units."
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+def fit(activation, width):
+    torch.manual_seed(1)
+    net = torch.nn.Sequential(torch.nn.Linear(64, width), activation(), torch.nn.Linear(width, 10))
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.5)
+    for step in range(200):
+        optimizer.zero_grad()
+        loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+        loss.backward()
+        optimizer.step()
+    with torch.no_grad():
+        return (net(X[valid]).argmax(axis=1) == y[valid]).float().mean().item()
+
+units = {"ReLU": torch.nn.ReLU, "Sigmoid": torch.nn.Sigmoid, "Tanh": torch.nn.Tanh}
+widths = [2, 4, 8, 16, 32, 64]
+accuracy = pd.DataFrame({name: [fit(activation, width) for width in widths] for name, activation in units.items()},
+                        index=pd.Index(widths, name="width"))
+
+fig, ax = plt.subplots()
+for name in accuracy.columns:
+    ax.plot(accuracy.index, accuracy[name], marker="o", label=name)
+ax.legend()
+plt.show()
+```
+
+###
+
+The sigmoid line sits below the other two at every width except 2, and all three lines flatten by about 16 units. Each point is one network trained from one seed, so the small gaps between ReLU and tanh are within what a different start could change.
+
+### Exercise 12
+
+Finish the plot. Put the width on a log scale with a tick at each width, and show accuracy as a percentage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: back-propagation-and-hidden-units-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Put the width on a log scale with a tick at each width, and show accuracy as a percentage. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: back-propagation-and-hidden-units-12-answer
+#| echo: true
+#| fig-alt: "Finished line plot of validation accuracy on handwritten digits against hidden layer width from 2 to 64 on a log scale, showing that ReLU and tanh units reach about 97 percent by 16 units while sigmoid units stall near 90 percent."
+from matplotlib.ticker import PercentFormatter
+
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+def fit(activation, width):
+    torch.manual_seed(1)
+    net = torch.nn.Sequential(torch.nn.Linear(64, width), activation(), torch.nn.Linear(width, 10))
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.5)
+    for step in range(200):
+        optimizer.zero_grad()
+        loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+        loss.backward()
+        optimizer.step()
+    with torch.no_grad():
+        return (net(X[valid]).argmax(axis=1) == y[valid]).float().mean().item()
+
+units = {"ReLU": torch.nn.ReLU, "Sigmoid": torch.nn.Sigmoid, "Tanh": torch.nn.Tanh}
+widths = [2, 4, 8, 16, 32, 64]
+accuracy = pd.DataFrame({name: [fit(activation, width) for width in widths] for name, activation in units.items()},
+                        index=pd.Index(widths, name="width"))
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name, marker in zip(accuracy.columns, ["o", "s", "^"]):
+    ax.plot(accuracy.index, accuracy[name], marker=marker, linewidth=2, label=f"{name} hidden units")
+ax.set_xscale("log", base=2)
+ax.set_xticks(widths, [str(width) for width in widths])
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Validation Accuracy on Handwritten Digits by Hidden Layer Width", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("ReLU and tanh units reach about 97% by 16 units, while sigmoid units stall near 90%", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Hidden units (log scale)")
+ax.set_ylabel("Validation accuracy")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: scikit-learn digits, 1,297 training and 500 validation images, seed 1, 200 steps", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Rectified linear units replaced sigmoids as the default hidden unit around 2009. The chapter counts that switch, along with the move from mean squared error to cross-entropy, among the few changes to the algorithms that most improved feedforward networks.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: back-propagation-and-hidden-units-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows validation accuracy on 500 handwritten digits for networks with 2 to 64 hidden units of three kinds, each trained for 200 steps. ReLU and tanh units reach about 97% by 16 units, while sigmoid units stall near 90%.
+
+###
+
+Many other hidden units, such as the leaky ReLU, maxout, and even the cosine, perform about as well as the ReLU, so a new one is published only when it clearly beats it. The softplus, a smooth version of the ReLU, does worse in practice despite having a derivative everywhere, a reminder that intuition about hidden units often misleads.
+
+## Summary
+
+This tutorial covered [Chapter 6: Deep Feedforward Networks](https://www.deeplearningbook.org/contents/mlp.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, **PyTorch**, and **scikit-learn** to solve the XOR problem with the chapter's own network, watched gradient descent fail and succeed at the same task, computed gradients by back-propagation, and compared kinds of hidden units on handwritten digits.
+
+For the code, see the **PyTorch** guide to [automatic differentiation with `torch.autograd`](https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html), which builds the same computational graph that the chapter's back-propagation walks backward.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `feedforward-networks` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your feedforward-networks repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/feedforward-networks/blob/main/work.qmd
+```
+
+###
+
+The *universal approximation theorem* says that a network with one hidden layer and enough units can approximate any continuous function on a bounded region as closely as we like. It says nothing about how many units that takes or whether training will find them, which is what your XOR runs showed.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/feedforward-networks/work.html
+```
+
+###
+
+A network this flexible can fit its training set too well and generalize poorly. Chapter 7 turns to regularization, the methods that trade a little training error for a smaller error on new data.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "feedforward-networks")
+```

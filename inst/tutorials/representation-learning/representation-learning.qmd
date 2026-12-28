@@ -1,0 +1,1267 @@
+---
+title: "Representation Learning"
+subtitle: "Features learned from unlabeled digits, distributed codes that carve up their input space, and the linear pieces that deep ReLU networks can make."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 15
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from math import comb
+from scipy.spatial.distance import cdist
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LogisticRegression
+from sklearn.manifold import Isomap
+from sklearn.model_selection import train_test_split
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 15: Representation Learning](https://www.deeplearningbook.org/contents/representation.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to learn features of handwritten digits without their labels, to test how far those features stretch a handful of labels, and to count the regions that distributed codes and deep ReLU networks cut their inputs into. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `representation-learning`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Representation Learning"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named representation-learning. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Representation Learning\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+The chapter opens with the observation that the same task can be easy or hard depending on how its information is written down: anyone can divide 210 by 6, but few could divide CCX by VI without first translating the Roman numerals. In machine learning, a representation is good when it makes the next learning task easier, so the best choice depends on that task.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `comb` from `math`, `cdist` from `scipy.spatial.distance`, and, from **scikit-learn**, `load_digits`, `PCA`, `LogisticRegression`, `Isomap`, and `train_test_split`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, comb from math, cdist from scipy.spatial.distance, and, from scikit-learn, load_digits, PCA, LogisticRegression, Isomap, and train_test_split. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from math import comb
+from scipy.spatial.distance import cdist
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LogisticRegression
+from sklearn.manifold import Isomap
+from sklearn.model_selection import train_test_split
+```
+
+###
+
+A feedforward network trained on labels already learns a representation: its last layer is usually a simple linear classifier, and every layer below it is trained to hand that classifier features it can use. Classes that no straight line separates in the raw input can become separable in the top hidden layer.
+
+## Learned features with few labels
+
+Labels are expensive and unlabeled examples are cheap, so a representation learned from unlabeled data may make a few labels go further. This section learns two representations of the digits without looking at their labels, then asks how much each one helps a classifier that sees only 10 to 500 labeled images.
+
+### Exercise 1
+
+Add a chunk that loads the **scikit-learn** digits and splits them, with seed 1, into a pool of 1,297 images and a test set of 500, keeping each digit's share the same in both. Show both sizes and the test set's count of each digit. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that loads the scikit-learn digits and splits them, with seed 1, into a pool of 1,297 images and a test set of 500, keeping each digit's share the same in both. Show both sizes and the test set's count of each digit. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-1-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+print(X_pool.shape, X_test.shape)
+pd.Series(y_test).value_counts().sort_index()
+```
+
+###
+
+The 1,797 **scikit-learn** digits stand in for the MNIST digits the chapter has in mind, which are too many to train on in seconds. Keeping each digit's share the same in both parts, a *stratified* split, puts 48 to 51 images of each digit in the test set, and the 1,297 pool images play the part of a large unlabeled collection.
+
+### Exercise 2
+
+Change the code to pick 10 labeled images from the pool, one of each digit, with seed 1. Train a logistic regression on their raw pixels, and show its accuracy on those 10 images and on the test set. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-2
+#| echo: false
+learnr2::question(
+  "Change the code to pick 10 labeled images from the pool, one of each digit, with seed 1. Train a logistic regression on their raw pixels, and show its accuracy on those 10 images and on the test set. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-2-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+labeled, _ = train_test_split(np.arange(len(y_pool)), train_size=10, stratify=y_pool, random_state=1)
+model = LogisticRegression(max_iter=1000).fit(X_pool[labeled], y_pool[labeled])
+print(y_pool[labeled])
+print(model.score(X_pool[labeled], y_pool[labeled]), model.score(X_test, y_test))
+```
+
+###
+
+With one image of each digit, the model gets all 10 of its training images right but only 65% of the test images. A classifier trained on a small labeled set often overfits this badly, and the hope of the chapter is that unlabeled data can fix it.
+
+### Exercise 3
+
+Turn the code into a function, `accuracy()`, that trains on n labeled pool images, picked as before, and returns test accuracy, for any representation of the pool and test images. Show it for raw pixels with 10, 20, 50, 100, 200, and 500 labels. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-3
+#| echo: false
+learnr2::question(
+  "Turn the code into a function, accuracy(), that trains on n labeled pool images, picked as before, and returns test accuracy, for any representation of the pool and test images. Show it for raw pixels with 10, 20, 50, 100, 200, and 500 labels. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-3-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+
+def accuracy(H_pool, H_test, n):
+    labeled, _ = train_test_split(np.arange(len(y_pool)), train_size=n, stratify=y_pool, random_state=1)
+    model = LogisticRegression(max_iter=1000).fit(H_pool[labeled], y_pool[labeled])
+    return model.score(H_test, y_test)
+
+sizes = [10, 20, 50, 100, 200, 500]
+pd.DataFrame({"labels": sizes, "raw_pixels": [accuracy(X_pool, X_test, n) for n in sizes]})
+```
+
+###
+
+Accuracy climbs from 65.0% with 10 labels to 95.8% with 500, so raw pixels need hundreds of labels before the classifier does well. Learning a class from a single labeled example is called *one-shot learning*, and the 10-label row is exactly that setting.
+
+### Exercise 4
+
+Change the code to fit a principal components analysis with 10 components to all 1,297 pool images, ignoring their labels. Show the sizes of the pool's and the test set's 10-number codes, and the share of the pixel variation the codes keep. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-4
+#| echo: false
+learnr2::question(
+  "Change the code to fit a principal components analysis with 10 components to all 1,297 pool images, ignoring their labels. Show the sizes of the pool's and the test set's 10-number codes, and the share of the pixel variation the codes keep. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-4-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+pca = PCA(n_components=10).fit(X_pool)
+P_pool, P_test = pca.transform(X_pool), pca.transform(X_test)
+print(P_pool.shape, P_test.shape)
+print(round(pca.explained_variance_ratio_.sum(), 4))
+```
+
+###
+
+The 10 codes keep 73.89% of the pixel variation, close to the 73.82% that the Linear Algebra tutorial found for all 1,797 images. The components came from the pool images alone, with no labels, so they could be learned from as much unlabeled data as there is.
+
+### Exercise 5
+
+Change the code to add the `accuracy()` function back and show a table of test accuracy by number of labels, with one column for raw pixels and one for the principal component codes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-5
+#| echo: false
+learnr2::question(
+  "Change the code to add the accuracy() function back and show a table of test accuracy by number of labels, with one column for raw pixels and one for the principal component codes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-5-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+pca = PCA(n_components=10).fit(X_pool)
+P_pool, P_test = pca.transform(X_pool), pca.transform(X_test)
+
+def accuracy(H_pool, H_test, n):
+    labeled, _ = train_test_split(np.arange(len(y_pool)), train_size=n, stratify=y_pool, random_state=1)
+    model = LogisticRegression(max_iter=1000).fit(H_pool[labeled], y_pool[labeled])
+    return model.score(H_test, y_test)
+
+sizes = [10, 20, 50, 100, 200, 500]
+pd.DataFrame({
+    "labels": sizes,
+    "raw_pixels": [accuracy(X_pool, X_test, n) for n in sizes],
+    "pca_codes": [accuracy(P_pool, P_test, n) for n in sizes]
+})
+```
+
+###
+
+The principal component codes help with 10 and 20 labels, 70.4% against 65.0% at 10, but fall behind the raw pixels from 50 labels on and reach only 92.0% at 500. Most representation learning trades keeping information about the input against gaining useful properties, and these 10 codes discard a quarter of the variation that more labels could have used.
+
+###
+
+Learning a representation from a large unlabeled set and then training on a small labeled set is *semi-supervised learning*. It matters because unlabeled examples are usually plentiful and labels scarce.
+
+### Exercise 6
+
+In your own words, what is semi-supervised learning?
+
+```{r}
+#| label: learned-features-with-few-labels-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is semi-supervised learning?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Semi-supervised learning uses many unlabeled examples and a few labeled ones together. The unlabeled examples teach a representation of the inputs, and the few labels then train a classifier on top of that representation.
+
+###
+
+*Greedy layer-wise unsupervised pretraining*, which trains a deep network one layer at a time without labels before tuning it on the labels, began the revival of deep learning in 2006. It has since faded except in natural language processing, where one-hot codes for words carry no notion of similarity and unlabeled text is abundant.
+
+### Exercise 7
+
+Change the code to learn a second representation from the 1,297 pool images, again ignoring their labels: a 10-dimensional Isomap embedding built from each image's 10 nearest neighbors. Show the sizes of the pool's and the test set's embeddings. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-7
+#| echo: false
+learnr2::question(
+  "Change the code to learn a second representation from the 1,297 pool images, again ignoring their labels: a 10-dimensional Isomap embedding built from each image's 10 nearest neighbors. Show the sizes of the pool's and the test set's embeddings. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-7-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+iso = Isomap(n_components=10, n_neighbors=10).fit(X_pool)
+I_pool, I_test = iso.transform(X_pool), iso.transform(X_test)
+print(I_pool.shape, I_test.shape)
+```
+
+###
+
+Isomap, the method behind the chapter's Figure 15.1, links each image to its 10 nearest neighbors and then places the images so that distances along those links are kept. Unlike principal components, it can follow a curved surface through the 64-pixel space, the kind of low-dimensional manifold where the book expects real data to concentrate.
+
+### Exercise 8
+
+Change the code to measure how tightly each digit clusters. For the test images in each of the three representations, show the mean distance between images of the same digit divided by the mean distance between images of different digits. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-8
+#| echo: false
+learnr2::question(
+  "Change the code to measure how tightly each digit clusters. For the test images in each of the three representations, show the mean distance between images of the same digit divided by the mean distance between images of different digits. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-8-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+P_test = PCA(n_components=10).fit(X_pool).transform(X_test)
+I_test = Isomap(n_components=10, n_neighbors=10).fit(X_pool).transform(X_test)
+
+def distance_ratio(H):
+    D = cdist(H, H)
+    same = y_test[:, None] == y_test[None, :]
+    other = ~np.eye(len(y_test), dtype=bool)
+    return D[same & other].mean() / D[~same].mean()
+
+pd.DataFrame({
+    "representation": ["raw pixels", "pca codes", "isomap"],
+    "dimensions": [64, 10, 10],
+    "distance_ratio": [round(distance_ratio(H), 3) for H in (X_test, P_test, I_test)]
+})
+```
+
+###
+
+In the Isomap embedding two images of the same digit are on average 0.442 times as far apart as two images of different digits, against 0.723 in raw pixels. The chapter explains one-shot learning this way: when a representation gathers each class around its own point, one labeled example per class can name every image near it.
+
+### Exercise 9
+
+Change the code to add the `accuracy()` function back and save, as `results`, a table of test accuracy by number of labels for raw pixels, principal component codes, and the Isomap embedding. Show it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-9
+#| echo: false
+learnr2::question(
+  "Change the code to add the accuracy() function back and save, as results, a table of test accuracy by number of labels for raw pixels, principal component codes, and the Isomap embedding. Show it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-9-answer
+#| echo: true
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+pca = PCA(n_components=10).fit(X_pool)
+iso = Isomap(n_components=10, n_neighbors=10).fit(X_pool)
+representations = {
+    "raw_pixels": (X_pool, X_test),
+    "pca_codes": (pca.transform(X_pool), pca.transform(X_test)),
+    "isomap": (iso.transform(X_pool), iso.transform(X_test))
+}
+
+def accuracy(H_pool, H_test, n):
+    labeled, _ = train_test_split(np.arange(len(y_pool)), train_size=n, stratify=y_pool, random_state=1)
+    model = LogisticRegression(max_iter=1000).fit(H_pool[labeled], y_pool[labeled])
+    return model.score(H_test, y_test)
+
+sizes = [10, 20, 50, 100, 200, 500]
+results = pd.DataFrame({"labels": sizes} | {
+    name: [accuracy(H_pool, H_test, n) for n in sizes]
+    for name, (H_pool, H_test) in representations.items()
+})
+results
+```
+
+###
+
+With 10 labels the Isomap embedding reaches 81.2% against 65.0% for raw pixels, a gain of more than 16 points, but with 500 labels the gain is only 1.2 points. The chapter predicts this pattern, since a representation learned without labels works like a regularizer and helps most when labeled examples are fewest.
+
+### Exercise 10
+
+Change the code to plot test accuracy against the number of labeled images, with one line for each representation and the number of labels on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: learned-features-with-few-labels-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot test accuracy against the number of labeled images, with one line for each representation and the number of labels on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-10-answer
+#| echo: true
+#| fig-alt: "Line plot of test accuracy against the number of labeled images, from 10 to 500 on a log scale, with one line each for raw pixels, principal component codes, and an Isomap embedding. The Isomap line starts highest near 0.81, the raw-pixel line starts lowest near 0.65 and climbs steeply, and the principal component line falls below the raw pixels after 20 labels."
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+pca = PCA(n_components=10).fit(X_pool)
+iso = Isomap(n_components=10, n_neighbors=10).fit(X_pool)
+representations = {
+    "raw_pixels": (X_pool, X_test),
+    "pca_codes": (pca.transform(X_pool), pca.transform(X_test)),
+    "isomap": (iso.transform(X_pool), iso.transform(X_test))
+}
+
+def accuracy(H_pool, H_test, n):
+    labeled, _ = train_test_split(np.arange(len(y_pool)), train_size=n, stratify=y_pool, random_state=1)
+    model = LogisticRegression(max_iter=1000).fit(H_pool[labeled], y_pool[labeled])
+    return model.score(H_test, y_test)
+
+sizes = [10, 20, 50, 100, 200, 500]
+results = pd.DataFrame({"labels": sizes} | {
+    name: [accuracy(H_pool, H_test, n) for n in sizes]
+    for name, (H_pool, H_test) in representations.items()
+})
+
+fig, ax = plt.subplots()
+for name in representations:
+    ax.plot(results["labels"], results[name], marker="o", label=name)
+ax.set_xscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+The Isomap line starts far above the other two, and the raw-pixel line climbs steeply to meet it. The principal component line starts above the raw pixels but crosses below them between 20 and 50 labels.
+
+### Exercise 11
+
+Finish the plot. Show accuracy as a percentage and label the horizontal axis at each number of labels. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: learned-features-with-few-labels-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show accuracy as a percentage and label the horizontal axis at each number of labels. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: learned-features-with-few-labels-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot of test accuracy by number of labeled digits from 10 to 500 on a log scale for three representations, showing that the Isomap embedding learned without labels beats raw pixels by about 16 points at 10 labels and by about 1 point at 500, while 10 principal components fall behind raw pixels from 50 labels on."
+from matplotlib.ticker import PercentFormatter
+
+X, y = load_digits(return_X_y=True)
+X_pool, X_test, y_pool, y_test = train_test_split(X, y, test_size=500, stratify=y, random_state=1)
+pca = PCA(n_components=10).fit(X_pool)
+iso = Isomap(n_components=10, n_neighbors=10).fit(X_pool)
+representations = {
+    "Raw pixels (64 numbers)": (X_pool, X_test),
+    "Principal components (10)": (pca.transform(X_pool), pca.transform(X_test)),
+    "Isomap embedding (10)": (iso.transform(X_pool), iso.transform(X_test))
+}
+
+def accuracy(H_pool, H_test, n):
+    labeled, _ = train_test_split(np.arange(len(y_pool)), train_size=n, stratify=y_pool, random_state=1)
+    model = LogisticRegression(max_iter=1000).fit(H_pool[labeled], y_pool[labeled])
+    return model.score(H_test, y_test)
+
+sizes = [10, 20, 50, 100, 200, 500]
+results = pd.DataFrame({"labels": sizes} | {
+    name: [accuracy(H_pool, H_test, n) for n in sizes]
+    for name, (H_pool, H_test) in representations.items()
+})
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name, marker in zip(representations, ["o", "s", "^"]):
+    ax.plot(results["labels"], results[name], marker=marker, linewidth=2, label=name)
+ax.set_xscale("log")
+ax.set_xticks(sizes, [str(n) for n in sizes])
+ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+fig.suptitle("Test Accuracy of Logistic Regression by Number of Labeled Digits", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("An Isomap embedding learned without labels helps most when labels are few", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Labeled images used for training (log scale)")
+ax.set_ylabel("Accuracy on 500 test images")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: scikit-learn handwritten digits, representations learned from 1,297 unlabeled images, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The chapter notes that pretraining without labels has helped more with words than with images, perhaps because pixels already live in a space where distance means something. That meaning shows in the raw pixels' distance ratio of 0.723, well below 1, and it lets them catch up once they have a few hundred labels.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: learned-features-with-few-labels-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows test accuracy against the number of labeled digits, from 10 to 500, for logistic regression on raw pixels, on 10 principal component codes, and on a 10-dimensional Isomap embedding. The Isomap embedding does best throughout, with its biggest lead at 10 labels, 81.2% against 65.0%, and the gap narrows as labels grow.
+
+###
+
+*Transfer learning* and *domain adaptation* reuse a representation learned in one setting, from one distribution of inputs, in another setting where labels are few. At the extreme, *zero-shot learning* recognizes a class with no labeled images at all, by tying the learned representation to a description of the task, such as text about what cats look like.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add semi-supervised learning with learned representations
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: learned-features-with-few-labels-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add semi-supervised learning with learned representations In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+representation-learning $ git log --oneline -3
+7c2e4a1 Add semi-supervised learning with learned representations
+2b9d0f6 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The chapter argues that the best representation separates the underlying causes of the data, so that when the label is one of those causes, learning p(x) also helps with p(y | x). A mixture with one well-separated cluster per class is the simplest case: modeling the unlabeled data finds the clusters, and one label per cluster names them.
+
+## Distributed representations and depth
+
+A *distributed representation* describes an input with many features that can each be set on its own, so a few features can tell apart a great many inputs. This section counts the regions that such codes cut their input space into, then counts the straight pieces that ReLU networks of different depths cut a line into.
+
+### Exercise 1
+
+Start a new chunk that shows, for 1 to 10 features, how many different things a one-hot code can describe, and how many a code of binary features or of three-valued features can. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that shows, for 1 to 10 features, how many different things a one-hot code can describe, and how many a code of binary features or of three-valued features can. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-1-answer
+#| echo: true
+n = np.arange(1, 11)
+pd.DataFrame({"features": n, "one_hot": n, "binary": 2 ** n, "three_valued": 3 ** n})
+```
+
+###
+
+A one-hot code, like a clustering, spends one feature on each thing it can name, while n binary features can name 2^n things, 1,024 for 10 features. With k values per feature, n features describe k^n things, 59,049 for ten three-valued features.
+
+### Exercise 2
+
+Change the code to describe points in the plane with six random binary features and, for comparison, with six random prototypes, as below (seed 1). On the grid, count the distinct codes and the prototypes' regions. Render.
+
+```default
+feature j: 1 if w_j · p + b_j > 0, else 0, with w_j and b_j drawn standard normal
+prototypes: six standard normal points, each point p taking its nearest prototype
+grid: 1,001 by 1,001 points from -10 to 10 in each direction
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-2
+#| echo: false
+learnr2::question(
+  "Change the code to describe points in the plane with six random binary features and, for comparison, with six random prototypes, as below (seed 1). On the grid, count the distinct codes and the prototypes' regions. Render. feature j: 1 if w_j · p + b_j > 0, else 0, with w_j and b_j drawn standard normal prototypes: six standard normal points, each point p taking its nearest prototype grid: 1,001 by 1,001 points from -10 to 10 in each direction In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+W = rng.normal(size=(6, 2))
+b = rng.normal(size=6)
+prototypes = rng.normal(size=(6, 2))
+
+grid = np.linspace(-10, 10, 1001)
+points = np.array(np.meshgrid(grid, grid)).reshape(2, -1).T
+codes = points @ W.T + b > 0
+nearest = cdist(points, prototypes).argmin(axis=1)
+pd.DataFrame({
+    "representation": ["six binary features", "nearest of six prototypes"],
+    "regions": [len(np.unique(codes, axis=0)), len(np.unique(nearest))]
+})
+```
+
+###
+
+Each of the six features splits the plane along a line, and together the lines cut it into 22 regions with a code of their own, while six prototypes divide it into only 6. Nearest neighbors, clustering, decision trees, and Gaussian mixtures all give each region its own parameters, so their regions grow only in step with their parameters.
+
+### Exercise 3
+
+Change the code to show how many regions 24 such features can make in 1 to 6 input dimensions, by the chapter's formula below, beside the 24 regions of 24 prototypes. Render.
+
+```default
+regions of n features in d dimensions: the sum of comb(n, j) for j = 0, 1, ..., d
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-3
+#| echo: false
+learnr2::question(
+  "Change the code to show how many regions 24 such features can make in 1 to 6 input dimensions, by the chapter's formula below, beside the 24 regions of 24 prototypes. Render. regions of n features in d dimensions: the sum of comb(n, j) for j = 0, 1, ..., d In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-3-answer
+#| echo: true
+d = np.arange(1, 7)
+pd.DataFrame({
+    "input_dimensions": d,
+    "regions_24_features": [sum(comb(24, j) for j in range(k + 1)) for k in d],
+    "regions_24_prototypes": 24
+})
+```
+
+###
+
+For 24 features the count runs from 25 regions on a line to 190,051 in six dimensions, growing like n^d, polynomially in the number of features and exponentially in the input dimension. A distributed code with about n times d parameters can tell all those regions apart, where a code with one symbol per region would need examples for each one.
+
+### Exercise 4
+
+Change the code to build one layer of 24 ReLU units with random weights (seed 1), as below, and feed it the points `x`. Count the straight pieces it cuts the line into, and the units whose bend falls inside it. Render.
+
+```default
+x: 20,001 evenly spaced points from -1 to 1
+weights: normal, mean 0, variance 2 divided by the number of inputs to the layer
+biases: normal, mean 0, standard deviation 0.1
+pieces: 1 + the number of steps along x where some unit switches on or off
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-4
+#| echo: false
+learnr2::question(
+  "Change the code to build one layer of 24 ReLU units with random weights (seed 1), as below, and feed it the points x. Count the straight pieces it cuts the line into, and the units whose bend falls inside it. Render. x: 20,001 evenly spaced points from -1 to 1 weights: normal, mean 0, variance 2 divided by the number of inputs to the layer biases: normal, mean 0, standard deviation 0.1 pieces: 1 + the number of steps along x where some unit switches on or off In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-4-answer
+#| echo: true
+x = np.linspace(-1, 1, 20_001)
+rng = np.random.default_rng(1)
+W = rng.normal(0, np.sqrt(2), size=(1, 24))
+b = rng.normal(0, 0.1, size=24)
+on = x[:, None] @ W + b > 0
+bends = -b / W[0]
+print(1 + np.any(on[1:] != on[:-1], axis=1).sum(), np.sum(np.abs(bends) < 1))
+```
+
+###
+
+Each ReLU unit bends the line at the one point where its input crosses zero, and 22 of the 24 bends fall inside [-1, 1], so the output is made of 23 straight pieces. One layer of n ReLU units can never cut a line into more than n + 1 pieces, the one-dimensional row of the region formula.
+
+### Exercise 5
+
+Change the code to split the 24 units into 1, 2, 3, 4, 6, 8, or 12 equal layers. With one generator, seed 1, draw 20 networks of each depth, and show the mean, smallest, and largest number of pieces. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-5
+#| echo: false
+learnr2::question(
+  "Change the code to split the 24 units into 1, 2, 3, 4, 6, 8, or 12 equal layers. With one generator, seed 1, draw 20 networks of each depth, and show the mean, smallest, and largest number of pieces. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-5-answer
+#| echo: true
+x = np.linspace(-1, 1, 20_001)
+
+def random_pieces(depth, rng, units=24):
+    h, on = x[:, None], []
+    for _ in range(depth):
+        W = rng.normal(0, np.sqrt(2 / h.shape[1]), size=(h.shape[1], units // depth))
+        b = rng.normal(0, 0.1, size=units // depth)
+        z = h @ W + b
+        on.append(z > 0)
+        h = np.maximum(z, 0)
+    on = np.hstack(on)
+    return 1 + np.any(on[1:] != on[:-1], axis=1).sum()
+
+rng = np.random.default_rng(1)
+depths = [1, 2, 3, 4, 6, 8, 12]
+pieces = {depth: [random_pieces(depth, rng) for _ in range(20)] for depth in depths}
+pd.DataFrame({
+    "depth": depths,
+    "width": [24 // depth for depth in depths],
+    "mean": [np.mean(pieces[depth]) for depth in depths],
+    "smallest": [min(pieces[depth]) for depth in depths],
+    "largest": [max(pieces[depth]) for depth in depths]
+})
+```
+
+###
+
+Stacking the same 24 units deeper gives fewer pieces, not more: the mean falls from 23.80 with one layer of 24 to 6.65 with twelve layers of 2. The chapter says deep networks can represent some functions with exponentially fewer units than shallow ones, so random weights are plainly not finding those functions.
+
+### Exercise 6
+
+Change the code so that each network also reports the share of its units that stay off along the whole line. Show the mean share by depth beside the mean number of pieces. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-6
+#| echo: false
+learnr2::question(
+  "Change the code so that each network also reports the share of its units that stay off along the whole line. Show the mean share by depth beside the mean number of pieces. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-6-answer
+#| echo: true
+x = np.linspace(-1, 1, 20_001)
+
+def random_network(depth, rng, units=24):
+    h, on = x[:, None], []
+    for _ in range(depth):
+        W = rng.normal(0, np.sqrt(2 / h.shape[1]), size=(h.shape[1], units // depth))
+        b = rng.normal(0, 0.1, size=units // depth)
+        z = h @ W + b
+        on.append(z > 0)
+        h = np.maximum(z, 0)
+    on = np.hstack(on)
+    return 1 + np.any(on[1:] != on[:-1], axis=1).sum(), np.mean(~on.any(axis=0))
+
+rng = np.random.default_rng(1)
+depths = [1, 2, 3, 4, 6, 8, 12]
+nets = {depth: np.array([random_network(depth, rng) for _ in range(20)]) for depth in depths}
+pd.DataFrame({
+    "depth": depths,
+    "mean_pieces": [nets[depth][:, 0].mean() for depth in depths],
+    "share_always_off": [round(nets[depth][:, 1].mean(), 3) for depth in depths]
+})
+```
+
+###
+
+In twelve layers of 2, an average of 39.2% of the units never switch on anywhere along the line, against 2.5% in one layer of 24. A unit that is always off adds no bends, and a narrow layer whose units are all off passes a flat line to every layer above it.
+
+### Exercise 7
+
+Change the code to build a folding network instead, with the weights set by hand as below. Show the number of pieces, and the smallest and largest output, for one layer of 24 units and for two layers of 12. Render.
+
+```default
+a folding layer with m units maps [-1, 1] onto itself m times, in a zigzag of m straight pieces
+its units: relu(h + 2), which is always on, and relu(h - t) for t = -1 + 2i/m, i = 1, ..., m - 1
+its output: -1 - m + m relu(h + 2) - 2m relu(h - t1) + 2m relu(h - t2) - ..., the signs alternating
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-7
+#| echo: false
+learnr2::question(
+  "Change the code to build a folding network instead, with the weights set by hand as below. Show the number of pieces, and the smallest and largest output, for one layer of 24 units and for two layers of 12. Render. a folding layer with m units maps [-1, 1] onto itself m times, in a zigzag of m straight pieces its units: relu(h + 2), which is always on, and relu(h - t) for t = -1 + 2i/m, i = 1, ..., m - 1 its output: -1 - m + m relu(h + 2) - 2m relu(h - t1) + 2m relu(h - t2) - ..., the signs alternating In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-7-answer
+#| echo: true
+x = np.linspace(-1, 1, 20_001)
+
+def folding_network(depth, units=24):
+    m = units // depth
+    knots = np.r_[-2, -1 + 2 * np.arange(1, m) / m]
+    slopes = np.r_[m, 2 * m * (-1.0) ** np.arange(1, m)]
+    h, on = x, []
+    for _ in range(depth):
+        z = h[:, None] - knots
+        on.append(z > 0)
+        h = -1 - m + np.maximum(z, 0) @ slopes
+    on = np.hstack(on)
+    return 1 + np.any(on[1:] != on[:-1], axis=1).sum(), h
+
+for depth in (1, 2):
+    pieces, h = folding_network(depth)
+    print(depth, pieces, round(h.min(), 3), round(h.max(), 3))
+```
+
+###
+
+One folding layer of 24 units makes 24 pieces, but two layers of 12 make 144, because the second layer zigzags 12 times across each of the first layer's 12 pieces. The output still runs from -1 to 1, so each layer refolds the whole interval, as the absolute value folds a line onto itself in the book's Section 6.4.1.
+
+### Exercise 8
+
+Change the code to save, as `regions`, a table with one row per depth from 1 to 12 layers of 24 units: the width, the mean pieces of the 20 random networks, and the pieces of the folding network. Show it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: distributed-representations-and-depth-8
+#| echo: false
+learnr2::question(
+  "Change the code to save, as regions, a table with one row per depth from 1 to 12 layers of 24 units: the width, the mean pieces of the 20 random networks, and the pieces of the folding network. Show it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-8-answer
+#| echo: true
+x = np.linspace(-1, 1, 20_001)
+
+def count_pieces(on):
+    on = np.hstack(on)
+    return 1 + np.any(on[1:] != on[:-1], axis=1).sum()
+
+def random_pieces(depth, rng, units=24):
+    h, on = x[:, None], []
+    for _ in range(depth):
+        W = rng.normal(0, np.sqrt(2 / h.shape[1]), size=(h.shape[1], units // depth))
+        b = rng.normal(0, 0.1, size=units // depth)
+        z = h @ W + b
+        on.append(z > 0)
+        h = np.maximum(z, 0)
+    return count_pieces(on)
+
+def folding_pieces(depth, units=24):
+    m = units // depth
+    knots = np.r_[-2, -1 + 2 * np.arange(1, m) / m]
+    slopes = np.r_[m, 2 * m * (-1.0) ** np.arange(1, m)]
+    h, on = x, []
+    for _ in range(depth):
+        z = h[:, None] - knots
+        on.append(z > 0)
+        h = -1 - m + np.maximum(z, 0) @ slopes
+    return count_pieces(on)
+
+rng = np.random.default_rng(1)
+depths = [1, 2, 3, 4, 6, 8, 12]
+regions = pd.DataFrame({
+    "depth": depths,
+    "width": [24 // depth for depth in depths],
+    "random": [np.mean([random_pieces(depth, rng) for _ in range(20)]) for depth in depths],
+    "folding": [folding_pieces(depth) for depth in depths]
+})
+regions
+```
+
+###
+
+With m units in each of L layers the folding network makes m^L pieces, from 24 with one layer up to 6,561 with eight layers of 3. The random networks never average more than 23.80, so depth multiplies the pieces only when the weights are chosen to use it.
+
+### Exercise 9
+
+Change the code to plot the number of pieces against depth, with one line for the random networks and one for the folding network, and the number of pieces on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: distributed-representations-and-depth-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the number of pieces against depth, with one line for the random networks and one for the folding network, and the number of pieces on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-9-answer
+#| echo: true
+#| fig-alt: "Line plot of the number of linear pieces against depth from 1 to 12 on a log scale, with one line for random networks and one for folding networks. The folding line rises from about 24 to a peak near 6,500 at depth 8, while the random line falls slowly from about 24 to about 7."
+x = np.linspace(-1, 1, 20_001)
+
+def count_pieces(on):
+    on = np.hstack(on)
+    return 1 + np.any(on[1:] != on[:-1], axis=1).sum()
+
+def random_pieces(depth, rng, units=24):
+    h, on = x[:, None], []
+    for _ in range(depth):
+        W = rng.normal(0, np.sqrt(2 / h.shape[1]), size=(h.shape[1], units // depth))
+        b = rng.normal(0, 0.1, size=units // depth)
+        z = h @ W + b
+        on.append(z > 0)
+        h = np.maximum(z, 0)
+    return count_pieces(on)
+
+def folding_pieces(depth, units=24):
+    m = units // depth
+    knots = np.r_[-2, -1 + 2 * np.arange(1, m) / m]
+    slopes = np.r_[m, 2 * m * (-1.0) ** np.arange(1, m)]
+    h, on = x, []
+    for _ in range(depth):
+        z = h[:, None] - knots
+        on.append(z > 0)
+        h = -1 - m + np.maximum(z, 0) @ slopes
+    return count_pieces(on)
+
+rng = np.random.default_rng(1)
+depths = [1, 2, 3, 4, 6, 8, 12]
+regions = pd.DataFrame({
+    "depth": depths,
+    "width": [24 // depth for depth in depths],
+    "random": [np.mean([random_pieces(depth, rng) for _ in range(20)]) for depth in depths],
+    "folding": [folding_pieces(depth) for depth in depths]
+})
+
+fig, ax = plt.subplots()
+ax.plot(regions["depth"], regions["random"], marker="o", label="random")
+ax.plot(regions["depth"], regions["folding"], marker="s", label="folding")
+ax.set_yscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+On the log scale the folding line climbs steeply to a peak at depth 8, then dips at depth 12, where 2 pieces per layer give 2^12 = 4,096. The random line drifts slowly down.
+
+### Exercise 10
+
+Finish the plot. Space the depths evenly, labeled like 2 × 12, and draw a dashed line at 25, the one-layer limit. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: distributed-representations-and-depth-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Space the depths evenly, labeled like 2 × 12, and draw a dashed line at 25, the one-layer limit. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: distributed-representations-and-depth-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the linear pieces a 24-unit ReLU network cuts the interval from -1 to 1 into, against layers times units per layer from 1 × 24 to 12 × 2 on a log scale, showing folding weights reaching 6,561 pieces at 8 × 3, far above a dashed one-layer limit of 25, while random weights fall from about 24 pieces to about 7."
+from matplotlib.ticker import StrMethodFormatter
+
+x = np.linspace(-1, 1, 20_001)
+
+def count_pieces(on):
+    on = np.hstack(on)
+    return 1 + np.any(on[1:] != on[:-1], axis=1).sum()
+
+def random_pieces(depth, rng, units=24):
+    h, on = x[:, None], []
+    for _ in range(depth):
+        W = rng.normal(0, np.sqrt(2 / h.shape[1]), size=(h.shape[1], units // depth))
+        b = rng.normal(0, 0.1, size=units // depth)
+        z = h @ W + b
+        on.append(z > 0)
+        h = np.maximum(z, 0)
+    return count_pieces(on)
+
+def folding_pieces(depth, units=24):
+    m = units // depth
+    knots = np.r_[-2, -1 + 2 * np.arange(1, m) / m]
+    slopes = np.r_[m, 2 * m * (-1.0) ** np.arange(1, m)]
+    h, on = x, []
+    for _ in range(depth):
+        z = h[:, None] - knots
+        on.append(z > 0)
+        h = -1 - m + np.maximum(z, 0) @ slopes
+    return count_pieces(on)
+
+rng = np.random.default_rng(1)
+depths = [1, 2, 3, 4, 6, 8, 12]
+regions = pd.DataFrame({
+    "depth": depths,
+    "width": [24 // depth for depth in depths],
+    "random": [np.mean([random_pieces(depth, rng) for _ in range(20)]) for depth in depths],
+    "folding": [folding_pieces(depth) for depth in depths]
+})
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+shapes = [f"{d} × {w}" for d, w in zip(regions["depth"], regions["width"])]
+ax.plot(shapes, regions["random"], marker="o", linewidth=2, label="Random weights (mean of 20 networks)")
+ax.plot(shapes, regions["folding"], marker="s", linewidth=2, label="Folding weights set by hand")
+ax.axhline(25, color="#555555", linestyle="--", linewidth=1, label="Most pieces one layer of 24 units can make")
+ax.set_yscale("log")
+ax.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+fig.suptitle("Linear Pieces Along a Line by Depth of a 24-Unit ReLU Network", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Depth multiplies the pieces only with chosen weights, while random networks make fewer", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Layers × units per layer")
+ax.set_ylabel("Linear pieces on [-1, 1] (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: computed ReLU networks on 20,001 points, random weights with seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The dashed line marks 25, the most pieces any single layer of 24 units can make, and every folding network deeper than one layer passes it by a wide margin. Results of this kind show that some functions need exponentially many units in a shallow network, and the chapter reports similar results for probabilistic models such as sum-product networks.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: distributed-representations-and-depth-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how many straight pieces a 24-unit ReLU network cuts the line from -1 to 1 into, against its number of layers, on a log scale. Folding weights set by hand reach 6,561 pieces with eight layers of 3, far above the dashed one-layer limit of 25, while random networks make fewer pieces as they deepen, about 7 with twelve layers.
+
+###
+
+The chapter ends with a list of generic priors that help a learner find the factors behind the data, among them smoothness, linearity, depth, sparsity, shared factors across tasks, and manifolds. Depth is the belief that a task is best done as a program of several steps, each building on the output of the steps before it.
+
+## Summary
+
+This tutorial covered [Chapter 15: Representation Learning](https://www.deeplearningbook.org/contents/representation.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, **Matplotlib**, and **scikit-learn** to learn features of handwritten digits without their labels, to test how far those features stretch a handful of labels, and to count the regions that distributed codes and deep ReLU networks cut their inputs into.
+
+For a fuller survey of the ideas in this chapter, including its list of generic priors, see [*Representation Learning: A Review and New Perspectives*](https://arxiv.org/abs/1206.5538) by Yoshua Bengio, Aaron Courville, and Pascal Vincent, which the chapter builds on. For the code, see the [scikit-learn guide to manifold learning](https://scikit-learn.org/stable/modules/manifold.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `representation-learning` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your representation-learning repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/representation-learning/blob/main/work.qmd
+```
+
+###
+
+The chapter closes by tying deep learning together through representations, which every model in the book learns and uses, from feedforward and recurrent networks to autoencoders and deep probabilistic models. Your `work.qmd` tests two of its claims, that features learned without labels stretch a few labels further and that depth can multiply the regions a network makes.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/representation-learning/work.html
+```
+
+###
+
+Representation learning keeps returning to latent variables, the unseen causes behind the data. Chapter 16 describes how to model many such variables at once with graphs of their direct interactions.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "representation-learning")
+```

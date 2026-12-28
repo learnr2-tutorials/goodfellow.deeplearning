@@ -1,0 +1,1148 @@
+---
+title: "Structured Probabilistic Models for Deep Learning"
+subtitle: "A relay race as a directed graph, the parameters and data that its factorization saves, and an undirected model whose partition function and Gibbs samples can be checked exactly."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 16
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from itertools import product
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 16: Structured Probabilistic Models for Deep Learning](https://www.deeplearningbook.org/contents/graphical_models.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to sample a relay race from a directed graphical model, to count the parameters and the data that its structure saves, and to compute an undirected model's partition function exactly and check Gibbs sampling against it. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `structured-models`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Structured Probabilistic Models for Deep Learning"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named structured-models. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Structured Probabilistic Models for Deep Learning\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A *structured probabilistic model*, or *graphical model*, describes a distribution by means of a graph whose edges show which random variables interact directly. Leaving an edge out is the model's way of saying that two variables need no direct interaction.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, and `product` from `itertools`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, and product from itertools. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from itertools import product
+```
+
+###
+
+Many tasks need a model of the whole input, not just a label: estimating its density, removing noise, filling in missing values, and drawing new samples. A table of every binary image of 32 by 32 color pixels would need 2^3072 entries, so such models must be built from smaller pieces.
+
+## Directed models
+
+A directed graphical model writes a joint distribution as a product of small conditional distributions, one for each variable given its parents in a graph. This section samples the chapter's relay race from such a model, checks the independence its graph promises, and measures how much training data its structure saves.
+
+### Exercise 1
+
+Add a chunk that simulates 110,000 relay races (seed 1), drawing the lap times below and adding them into finishing times. Save them as `races`, and show the first rows and each column's mean and standard deviation. Render.
+
+```default
+Alice's lap: mean 2.6 minutes, standard deviation 0.25
+Bob's lap:   mean 2.8 minutes, standard deviation 0.30
+Carol's lap: mean 2.5 minutes, standard deviation 0.20
+finishing times: t0 = Alice's lap, t1 = t0 + Bob's lap, t2 = t1 + Carol's lap
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: directed-models-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that simulates 110,000 relay races (seed 1), drawing the lap times below and adding them into finishing times. Save them as races, and show the first rows and each column's mean and standard deviation. Render. Alice's lap: mean 2.6 minutes, standard deviation 0.25 Bob's lap: mean 2.8 minutes, standard deviation 0.30 Carol's lap: mean 2.5 minutes, standard deviation 0.20 finishing times: t0 = Alice's lap, t1 = t0 + Bob's lap, t2 = t1 + Carol's lap In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+print(races.head().round(3))
+races.agg(["mean", "std"]).round(3)
+```
+
+###
+
+Drawing Alice's time, then Bob's given hers, then Carol's given Bob's is *ancestral sampling*: visit the variables in an order where every parent comes before its children, and draw each from its conditional distribution. The finishing times average 2.600, 5.399, and 7.898 minutes, and their spread grows from 0.249 to 0.437 as each runner adds a lap's variation.
+
+### Exercise 2
+
+Change the code to show the correlation between every pair of finishing times. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: directed-models-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation between every pair of finishing times. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+races.corr().round(3)
+```
+
+###
+
+Alice's time is correlated 0.569 with Carol's, even though Alice never runs alongside Carol. The dependence passes through Bob, who cannot start until Alice finishes.
+
+### Exercise 3
+
+Change the code to fit a linear regression of Carol's finishing time on Alice's and Bob's, and show the intercept and the two slopes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: directed-models-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit a linear regression of Carol's finishing time on Alice's and Bob's, and show the intercept and the two slopes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-3-answer
+#| echo: true
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+X = np.column_stack([np.ones(len(races)), races["t0"], races["t1"]])
+coef = np.linalg.lstsq(X, races["t2"], rcond=None)[0]
+pd.Series(coef, index=["intercept", "t0", "t1"]).round(3)
+```
+
+###
+
+Once Bob's finishing time is in the regression, Alice's adds almost nothing, a slope of 0.003 against 0.997 for Bob's. That is the conditional independence the graph encodes, since Carol depends on Alice only through Bob, so the graph needs no arrow from Alice to Carol.
+
+### Exercise 4
+
+Change the code to turn the times into whole 6-second steps, the chapter's 100 values for minutes 0 to 10. Save them as `steps`, show the smallest and largest, and count the distinct (t0, t1, t2) cells in the first 100,000 races. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: directed-models-4
+#| echo: false
+learnr2::question(
+  "Change the code to turn the times into whole 6-second steps, the chapter's 100 values for minutes 0 to 10. Save them as steps, show the smallest and largest, and count the distinct (t0, t1, t2) cells in the first 100,000 races. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-4-answer
+#| echo: true
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+steps = (races * 10).astype(int)
+print(steps.min().min(), steps.max().max())
+print(len(steps.iloc[:100_000].drop_duplicates()), 100 ** 3)
+```
+
+###
+
+The 100,000 training races land in only 3,187 of the 1,000,000 possible (t0, t1, t2) cells, so a table of every combination would leave almost all of its entries unseen. One race of the 110,000 ends at step 101, just after minute 10, a reminder that a normal distribution has no upper limit.
+
+### Exercise 5
+
+Change the code to count the parameters, with k = 100 values per time, of the three models of the steps below. Render.
+
+```default
+full table:            p(t0, t1, t2)
+chain of tables:       p(t0) p(t1 | t0) p(t2 | t1), one table per factor
+chain with lap tables: the same chain, with one table for each runner's lap
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: directed-models-5
+#| echo: false
+learnr2::question(
+  "Change the code to count the parameters, with k = 100 values per time, of the three models of the steps below. Render. full table: p(t0, t1, t2) chain of tables: p(t0) p(t1 | t0) p(t2 | t1), one table per factor chain with lap tables: the same chain, with one table for each runner's lap In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-5-answer
+#| echo: true
+k = 100
+pd.DataFrame({
+    "model": ["full table", "chain of tables", "chain with lap tables"],
+    "parameters": [k ** 3 - 1, (k - 1) + 2 * k * (k - 1), 3 * (k - 1)]
+})
+```
+
+###
+
+These are the chapter's own counts: 999,999 numbers for the full table and 19,899 for the chain, more than 50 times fewer. Assuming that each runner's lap is independent of the others' leaves only 297, an assumption that lives in the form of the conditional distributions, since the graph still needs its arrow from Alice to Bob.
+
+### Exercise 6
+
+Change the code to train each model by counting the first 1,000 races, and show the share of the last 10,000 races to which each model gives a probability above zero, because every table entry it needs was seen in training. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: directed-models-6
+#| echo: false
+learnr2::question(
+  "Change the code to train each model by counting the first 1,000 races, and show the share of the last 10,000 races to which each model gives a probability above zero, because every table entry it needs was seen in training. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-6-answer
+#| echo: true
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+steps = (races * 10).astype(int).assign(lap1=lambda d: d["t1"] - d["t0"], lap2=lambda d: d["t2"] - d["t1"])
+
+def seen(train, test, cols):
+    return pd.MultiIndex.from_frame(test[cols]).isin(pd.MultiIndex.from_frame(train[cols]))
+
+train, test = steps.iloc[:1_000], steps.iloc[100_000:]
+pd.Series({
+    "full table": seen(train, test, ["t0", "t1", "t2"]).mean(),
+    "chain of tables": (seen(train, test, ["t0"]) & seen(train, test, ["t0", "t1"]) & seen(train, test, ["t1", "t2"])).mean(),
+    "chain with lap tables": (seen(train, test, ["t0"]) & seen(train, test, ["lap1"]) & seen(train, test, ["lap2"])).mean()
+})
+```
+
+###
+
+Counting 1,000 races, the full table can score only 65.41% of new races, because the rest land in cells it never saw, while the lap tables score 99.42%. A model with fewer parameters needs less data to estimate them, which is the chapter's argument from *statistical efficiency*.
+
+### Exercise 7
+
+Change the code to repeat the check with the first 100, 300, 1,000, 3,000, 10,000, 30,000, and 100,000 races as training data. Save the shares as `coverage`, one row per training size, and show it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: directed-models-7
+#| echo: false
+learnr2::question(
+  "Change the code to repeat the check with the first 100, 300, 1,000, 3,000, 10,000, 30,000, and 100,000 races as training data. Save the shares as coverage, one row per training size, and show it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-7-answer
+#| echo: true
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+steps = (races * 10).astype(int).assign(lap1=lambda d: d["t1"] - d["t0"], lap2=lambda d: d["t2"] - d["t1"])
+
+def seen(train, test, cols):
+    return pd.MultiIndex.from_frame(test[cols]).isin(pd.MultiIndex.from_frame(train[cols]))
+
+def shares(n):
+    train, test = steps.iloc[:n], steps.iloc[100_000:]
+    return {
+        "races": n,
+        "full_table": seen(train, test, ["t0", "t1", "t2"]).mean(),
+        "chain": (seen(train, test, ["t0"]) & seen(train, test, ["t0", "t1"]) & seen(train, test, ["t1", "t2"])).mean(),
+        "lap_tables": (seen(train, test, ["t0"]) & seen(train, test, ["lap1"]) & seen(train, test, ["lap2"])).mean()
+    }
+
+coverage = pd.DataFrame([shares(n) for n in [100, 300, 1_000, 3_000, 10_000, 30_000, 100_000]])
+coverage
+```
+
+###
+
+Even 100,000 training races leave the full table unable to score 0.72% of new races, while the lap tables reach 99.92% after only 3,000. Real table models fill unseen cells by smoothing, as Chapter 12's n-gram models do, but smoothing is itself an assumption that ties the entries together.
+
+### Exercise 8
+
+Change the code to plot the share of new races each model can score against the number of training races, with one line per model and the number of races on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: directed-models-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot the share of new races each model can score against the number of training races, with one line per model and the number of races on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-8-answer
+#| echo: true
+#| fig-alt: "Line plot of the share of new races given a probability above zero against the number of training races from 100 to 100,000 on a log scale, with one line per model. The lap-tables line starts near 0.88, the chain line near 0.36, and the full-table line near 0.15, and all three rise toward 1."
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+steps = (races * 10).astype(int).assign(lap1=lambda d: d["t1"] - d["t0"], lap2=lambda d: d["t2"] - d["t1"])
+
+def seen(train, test, cols):
+    return pd.MultiIndex.from_frame(test[cols]).isin(pd.MultiIndex.from_frame(train[cols]))
+
+def shares(n):
+    train, test = steps.iloc[:n], steps.iloc[100_000:]
+    return {
+        "races": n,
+        "full_table": seen(train, test, ["t0", "t1", "t2"]).mean(),
+        "chain": (seen(train, test, ["t0"]) & seen(train, test, ["t0", "t1"]) & seen(train, test, ["t1", "t2"])).mean(),
+        "lap_tables": (seen(train, test, ["t0"]) & seen(train, test, ["lap1"]) & seen(train, test, ["lap2"])).mean()
+    }
+
+coverage = pd.DataFrame([shares(n) for n in [100, 300, 1_000, 3_000, 10_000, 30_000, 100_000]])
+
+fig, ax = plt.subplots()
+for model in ["full_table", "chain", "lap_tables"]:
+    ax.plot(coverage["races"], coverage[model], marker="o", label=model)
+ax.set_xscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+The three lines start far apart, at 14.51%, 36.42%, and 87.97% with 100 races, and come together near 100% only when training data are plentiful. The model with the fewest parameters is highest at every size.
+
+### Exercise 9
+
+Finish the plot. Show the share as a percentage and the number of races with thousands separators. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: directed-models-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the share as a percentage and the number of races with thousands separators. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: directed-models-9-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the share of 10,000 new relay races each model can score against training races from 100 to 100,000 on a log scale, showing that the chain with 297 lap-table parameters scores 88 percent after 100 races, while the full table with 999,999 parameters scores 15 percent and needs about 10,000 races to pass 90 percent."
+from matplotlib.ticker import PercentFormatter, StrMethodFormatter
+
+rng = np.random.default_rng(1)
+laps = rng.normal([2.6, 2.8, 2.5], [0.25, 0.30, 0.20], size=(110_000, 3))
+races = pd.DataFrame(laps.cumsum(axis=1), columns=["t0", "t1", "t2"])
+steps = (races * 10).astype(int).assign(lap1=lambda d: d["t1"] - d["t0"], lap2=lambda d: d["t2"] - d["t1"])
+
+def seen(train, test, cols):
+    return pd.MultiIndex.from_frame(test[cols]).isin(pd.MultiIndex.from_frame(train[cols]))
+
+def shares(n):
+    train, test = steps.iloc[:n], steps.iloc[100_000:]
+    return {
+        "races": n,
+        "full_table": seen(train, test, ["t0", "t1", "t2"]).mean(),
+        "chain": (seen(train, test, ["t0"]) & seen(train, test, ["t0", "t1"]) & seen(train, test, ["t1", "t2"])).mean(),
+        "lap_tables": (seen(train, test, ["t0"]) & seen(train, test, ["lap1"]) & seen(train, test, ["lap2"])).mean()
+    }
+
+coverage = pd.DataFrame([shares(n) for n in [100, 300, 1_000, 3_000, 10_000, 30_000, 100_000]])
+labels = {
+    "full_table": "Full table (999,999 parameters)",
+    "chain": "Chain of tables (19,899)",
+    "lap_tables": "Chain with lap tables (297)"
+}
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for (model, label), marker in zip(labels.items(), ["o", "s", "^"]):
+    ax.plot(coverage["races"], coverage[model], marker=marker, linewidth=2, label=label)
+ax.set_xscale("log")
+ax.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+fig.suptitle("New Races Each Model Can Score by Number of Training Races", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Fewer parameters let a model score new races after far less training data", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Races used for training (log scale)")
+ax.set_ylabel("New races given a probability above zero")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: simulated relay races in 6-second steps, 10,000 test races, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The chapter names two further costs of a full table: the memory to store it, and the time to sum over it to find a marginal such as p(t1) or to draw a sample. A graph with few parents per variable cuts all of these costs at once.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: directed-models-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the share of 10,000 new races that each model of the relay can give a probability above zero, against the number of training races from 100 to 100,000. With 100 races the chain with lap tables scores 88%, the chain of tables 36%, and the full table 15%, and the full table needs about 10,000 races to pass 90%.
+
+###
+
+Directed graphs suit problems with a clear direction of influence, like a relay, where earlier runners affect later ones and not the reverse. The chapter also calls them *belief networks* or *Bayesian networks*.
+
+### Exercise 11
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add the relay race as a directed graphical model
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: directed-models-11
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add the relay race as a directed graphical model In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+structured-models $ git log --oneline -3
+4b81c2e Add the relay race as a directed graphical model
+a07d9f3 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The arrows also show when observing a variable blocks or opens a path between two others. Two causes of one effect, such as illness and vacation as reasons a colleague is away, become dependent once the absence is observed, which the chapter calls *explaining away*.
+
+## Undirected models
+
+An undirected graphical model scores each joint state with a product of nonnegative factors, one for each group of variables that interact, and divides by their total to get probabilities. This section works the chapter's example of colds passed between housemates, then builds a small restricted Boltzmann machine and checks Gibbs sampling against its exact distribution.
+
+### Exercise 1
+
+Start a new chunk listing the eight states of your health `h_y`, your coworker's `h_c`, and your roommate's `h_r`, with 1 for healthy. Score each state φ(h_y, h_c) φ(h_y, h_r) with the chapter's factor below, and show the scores' total. Render.
+
+```default
+φ(0, 0) = 2,  φ(0, 1) = 1,  φ(1, 0) = 1,  φ(1, 1) = 10
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk listing the eight states of your health h_y, your coworker's h_c, and your roommate's h_r, with 1 for healthy. Score each state φ(h_y, h_c) φ(h_y, h_r) with the chapter's factor below, and show the scores' total. Render. φ(0, 0) = 2, φ(0, 1) = 1, φ(1, 0) = 1, φ(1, 1) = 10 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-1-answer
+#| echo: true
+phi = np.array([[2, 1], [1, 10]])
+cold = pd.DataFrame(list(product([0, 1], repeat=3)), columns=["h_y", "h_c", "h_r"])
+cold["p_tilde"] = phi[cold["h_y"], cold["h_c"]] * phi[cold["h_y"], cold["h_r"]]
+print(cold)
+print(cold["p_tilde"].sum())
+```
+
+###
+
+The chapter's factor scores 10 when both people are healthy, 1 when only one is sick, and 2 when both are sick, since one has probably infected the other. Multiplying the two factors scores the all-healthy state 100 and the state where only you are sick 1, and the eight scores add up to 130.
+
+### Exercise 2
+
+Change the code to divide each unnormalized probability by their total, and save the result as a new column, `p`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-2
+#| echo: false
+learnr2::question(
+  "Change the code to divide each unnormalized probability by their total, and save the result as a new column, p. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-2-answer
+#| echo: true
+phi = np.array([[2, 1], [1, 10]])
+cold = pd.DataFrame(list(product([0, 1], repeat=3)), columns=["h_y", "h_c", "h_r"])
+cold["p_tilde"] = phi[cold["h_y"], cold["h_c"]] * phi[cold["h_y"], cold["h_r"]]
+cold["p"] = cold["p_tilde"] / cold["p_tilde"].sum()
+cold.round(4)
+```
+
+###
+
+The total, 130, is the *partition function* Z, and dividing by it turns scores into probabilities, so all three people are healthy with probability 0.7692. With many variables, Z is a sum over exponentially many states, which is why it is usually intractable in deep learning.
+
+### Exercise 3
+
+In your own words, what is the partition function?
+
+```{r}
+#| label: undirected-models-3
+#| echo: false
+learnr2::question(
+  "In your own words, what is the partition function?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The partition function, Z, is the sum of the unnormalized probabilities over every possible joint state. Dividing each state's unnormalized probability by Z turns the scores into probabilities that add up to 1.
+
+###
+
+Writing each factor as exp(-E) gives an *energy-based model*, in which the product of factors becomes a sum of energies and a low-energy state is a likely one. Since an exponential is never zero, no state ever gets a probability of exactly zero.
+
+### Exercise 4
+
+Change the code to show the probability that your roommate is sick given whether your coworker is sick, and then the same probability given both your health and your coworker's. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the probability that your roommate is sick given whether your coworker is sick, and then the same probability given both your health and your coworker's. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-4-answer
+#| echo: true
+phi = np.array([[2, 1], [1, 10]])
+cold = pd.DataFrame(list(product([0, 1], repeat=3)), columns=["h_y", "h_c", "h_r"])
+cold["p_tilde"] = phi[cold["h_y"], cold["h_c"]] * phi[cold["h_y"], cold["h_r"]]
+cold["p"] = cold["p_tilde"] / cold["p_tilde"].sum()
+sick = cold.query("h_r == 0")
+print((sick.groupby("h_c")["p"].sum() / cold.groupby("h_c")["p"].sum()).round(4))
+print((sick.groupby(["h_y", "h_c"])["p"].sum() / cold.groupby(["h_y", "h_c"])["p"].sum()).round(4))
+```
+
+###
+
+Overall, your roommate is sick with probability 0.2941 when your coworker is sick and 0.1062 when your coworker is well. Once your own health is known, the two numbers match, 0.6667 or 0.0909 either way, because every path from coworker to roommate passes through you, and observing it *separates* them.
+
+### Exercise 5
+
+Change the code to set up a restricted Boltzmann machine with 4 binary visible units v and 3 binary hidden units h, with parameters drawn as below (seed 1). Compute the energy of all 128 joint states, and show the partition function. Render.
+
+```default
+weights W, 4 by 3: normal, mean 0, standard deviation 2
+visible biases b and hidden biases c: standard normal, drawn in that order after W
+energy: E(v, h) = - b·v - c·h - v·W h
+partition function: Z = the sum of exp(-E(v, h)) over all 128 states
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-5
+#| echo: false
+learnr2::question(
+  "Change the code to set up a restricted Boltzmann machine with 4 binary visible units v and 3 binary hidden units h, with parameters drawn as below (seed 1). Compute the energy of all 128 joint states, and show the partition function. Render. weights W, 4 by 3: normal, mean 0, standard deviation 2 visible biases b and hidden biases c: standard normal, drawn in that order after W energy: E(v, h) = - b·v - c·h - v·W h partition function: Z = the sum of exp(-E(v, h)) over all 128 states In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-5-answer
+#| echo: true
+rng = np.random.default_rng(1)
+W = rng.normal(0, 2, size=(4, 3))
+b = rng.normal(size=4)
+c = rng.normal(size=3)
+V = np.array(list(product([0, 1], repeat=4)))
+H = np.array(list(product([0, 1], repeat=3)))
+energy = -(V @ b)[:, None] - (H @ c)[None, :] - V @ W @ H.T
+print(energy.shape)
+print(round(np.exp(-energy).sum(), 2))
+```
+
+###
+
+A *restricted Boltzmann machine* is an energy-based model built from a layer of visible units and a layer of hidden units, linked only across layers by the matrix W. Its 128 joint states are few enough to enumerate, so its partition function, 1,404.68, is exact here, while a real RBM with hundreds of units has far too many states for this.
+
+### Exercise 6
+
+Change the code to find the exact probability of each of the 16 visible states, summing over the hidden units. Save it as `exact` and show the five most likely states. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-6
+#| echo: false
+learnr2::question(
+  "Change the code to find the exact probability of each of the 16 visible states, summing over the hidden units. Save it as exact and show the five most likely states. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-6-answer
+#| echo: true
+rng = np.random.default_rng(1)
+W = rng.normal(0, 2, size=(4, 3))
+b = rng.normal(size=4)
+c = rng.normal(size=3)
+V = np.array(list(product([0, 1], repeat=4)))
+H = np.array(list(product([0, 1], repeat=3)))
+energy = -(V @ b)[:, None] - (H @ c)[None, :] - V @ W @ H.T
+exact = pd.DataFrame({
+    "v": ["".join(map(str, v)) for v in V],
+    "p_exact": np.exp(-energy).sum(axis=1) / np.exp(-energy).sum()
+})
+exact.sort_values("p_exact", ascending=False).head().round(4)
+```
+
+###
+
+The state with all four visible units on has probability 0.4145, more than three times the next, 1101 at 0.1303. Summing over the hidden units gives the visible units' marginal distribution, which no single factor of the model states directly.
+
+### Exercise 7
+
+Change the code to show, for the visible state v = (1, 0, 1, 1), the probability of each hidden state from the enumeration, beside the product over hidden units of sigmoid(v·W[:, j] + c[j]) or its complement. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-7
+#| echo: false
+learnr2::question(
+  "Change the code to show, for the visible state v = (1, 0, 1, 1), the probability of each hidden state from the enumeration, beside the product over hidden units of sigmoid(v·W[:, j] + c[j]) or its complement. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-7-answer
+#| echo: true
+rng = np.random.default_rng(1)
+W = rng.normal(0, 2, size=(4, 3))
+b = rng.normal(size=4)
+c = rng.normal(size=3)
+V = np.array(list(product([0, 1], repeat=4)))
+H = np.array(list(product([0, 1], repeat=3)))
+energy = -(V @ b)[:, None] - (H @ c)[None, :] - V @ W @ H.T
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+v = np.array([1, 0, 1, 1])
+row = np.exp(-energy[int("1011", 2)])
+on = sigmoid(v @ W + c)
+pd.DataFrame({
+    "h": ["".join(map(str, h)) for h in H],
+    "enumerated": (row / row.sum()).round(4),
+    "product_of_sigmoids": np.prod(np.where(H == 1, on, 1 - on), axis=1).round(4)
+})
+```
+
+###
+
+The two columns agree to four digits, so given v the hidden units are independent, each one on with probability sigmoid(v·W[:, j] + c[j]). This follows from the graph, which has no edges among hidden units, and the visible units are likewise independent given h.
+
+### Exercise 8
+
+Change the code to run 10,000 block Gibbs chains at once, continuing with the same generator. From random visible states, 100 times sample all of h given v, then all of v given h. Show the final shares of each visible state beside `exact`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-8
+#| echo: false
+learnr2::question(
+  "Change the code to run 10,000 block Gibbs chains at once, continuing with the same generator. From random visible states, 100 times sample all of h given v, then all of v given h. Show the final shares of each visible state beside exact. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-8-answer
+#| echo: true
+rng = np.random.default_rng(1)
+W = rng.normal(0, 2, size=(4, 3))
+b = rng.normal(size=4)
+c = rng.normal(size=3)
+V = np.array(list(product([0, 1], repeat=4)))
+H = np.array(list(product([0, 1], repeat=3)))
+energy = -(V @ b)[:, None] - (H @ c)[None, :] - V @ W @ H.T
+exact = pd.DataFrame({
+    "v": ["".join(map(str, v)) for v in V],
+    "p_exact": np.exp(-energy).sum(axis=1) / np.exp(-energy).sum()
+})
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+v = rng.integers(0, 2, size=(10_000, 4))
+for _ in range(100):
+    h = (rng.random((10_000, 3)) < sigmoid(v @ W + c)).astype(int)
+    v = (rng.random((10_000, 4)) < sigmoid(h @ W.T + b)).astype(int)
+exact["p_gibbs"] = np.bincount(v @ [8, 4, 2, 1], minlength=16) / 10_000
+print(exact.round(4))
+print(round(0.5 * np.abs(exact["p_gibbs"] - exact["p_exact"]).sum(), 4))
+```
+
+###
+
+After 100 steps the chains' shares lie within a few thousandths of the exact probabilities, 0.4154 against 0.4145 for state 1111, with a total variation distance of 0.0061. Because a whole layer is independent given the other, each step samples a layer at once, which the chapter calls *block Gibbs sampling*.
+
+### Exercise 9
+
+Change the code to record, after 0, 1, 2, 3, 5, 10, 20, 50, and 100 steps, the total variation distance between the chains' shares and `exact`: half the sum of the absolute differences. Show it by step. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: undirected-models-9
+#| echo: false
+learnr2::question(
+  "Change the code to record, after 0, 1, 2, 3, 5, 10, 20, 50, and 100 steps, the total variation distance between the chains' shares and exact: half the sum of the absolute differences. Show it by step. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-9-answer
+#| echo: true
+rng = np.random.default_rng(1)
+W = rng.normal(0, 2, size=(4, 3))
+b = rng.normal(size=4)
+c = rng.normal(size=3)
+V = np.array(list(product([0, 1], repeat=4)))
+H = np.array(list(product([0, 1], repeat=3)))
+energy = -(V @ b)[:, None] - (H @ c)[None, :] - V @ W @ H.T
+p_exact = np.exp(-energy).sum(axis=1) / np.exp(-energy).sum()
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def distance(v):
+    return 0.5 * np.abs(np.bincount(v @ [8, 4, 2, 1], minlength=16) / len(v) - p_exact).sum()
+
+v = rng.integers(0, 2, size=(10_000, 4))
+record = {0: distance(v)}
+for step in range(1, 101):
+    h = (rng.random((10_000, 3)) < sigmoid(v @ W + c)).astype(int)
+    v = (rng.random((10_000, 4)) < sigmoid(h @ W.T + b)).astype(int)
+    if step in (1, 2, 3, 5, 10, 20, 50, 100):
+        record[step] = distance(v)
+pd.Series(record, name="total_variation").round(4)
+```
+
+###
+
+From random starts the distance is 0.4843, and it falls to 0.1195 after one step and 0.0258 after three, then wanders between 0.006 and 0.017, the size of the noise in 10,000 samples. It is usually hard to tell when a chain has run long enough, and here the exact answer shows that a few steps suffice.
+
+### Exercise 10
+
+Change the code back to 100 steps, and plot the exact and the Gibbs-sampled probability of each of the 16 visible states as side-by-side bars. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: undirected-models-10
+#| echo: false
+learnr2::question(
+  "Change the code back to 100 steps, and plot the exact and the Gibbs-sampled probability of each of the 16 visible states as side-by-side bars. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-10-answer
+#| echo: true
+#| fig-alt: "Side-by-side bar chart of exact and Gibbs-sampled probabilities for the 16 visible states from 0000 to 1111, with each pair of bars nearly equal and the tallest pair at 1111, just above 0.4."
+rng = np.random.default_rng(1)
+W = rng.normal(0, 2, size=(4, 3))
+b = rng.normal(size=4)
+c = rng.normal(size=3)
+V = np.array(list(product([0, 1], repeat=4)))
+H = np.array(list(product([0, 1], repeat=3)))
+energy = -(V @ b)[:, None] - (H @ c)[None, :] - V @ W @ H.T
+exact = pd.DataFrame({
+    "v": ["".join(map(str, v)) for v in V],
+    "p_exact": np.exp(-energy).sum(axis=1) / np.exp(-energy).sum()
+})
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+v = rng.integers(0, 2, size=(10_000, 4))
+for _ in range(100):
+    h = (rng.random((10_000, 3)) < sigmoid(v @ W + c)).astype(int)
+    v = (rng.random((10_000, 4)) < sigmoid(h @ W.T + b)).astype(int)
+exact["p_gibbs"] = np.bincount(v @ [8, 4, 2, 1], minlength=16) / 10_000
+
+fig, ax = plt.subplots()
+x = np.arange(16)
+ax.bar(x - 0.2, exact["p_exact"], width=0.4, label="exact")
+ax.bar(x + 0.2, exact["p_gibbs"], width=0.4, label="gibbs")
+ax.set_xticks(x, exact["v"], rotation=90)
+ax.legend()
+plt.show()
+```
+
+###
+
+Each pair of bars nearly matches, from the tallest at 1111 to the shortest at 0000. The sampler never computed Z, yet its samples reproduce probabilities that are defined through Z.
+
+### Exercise 11
+
+Finish the plot. Show the probabilities as percentages. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: undirected-models-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the probabilities as percentages. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: undirected-models-11-answer
+#| echo: true
+#| fig-alt: "Finished side-by-side bar chart of the exact and block-Gibbs-sampled probability of each of the 16 visible states of a small restricted Boltzmann machine, showing the two nearly equal for every state, from under 1 percent at 0000 to about 41 percent at 1111."
+from matplotlib.ticker import PercentFormatter
+
+rng = np.random.default_rng(1)
+W = rng.normal(0, 2, size=(4, 3))
+b = rng.normal(size=4)
+c = rng.normal(size=3)
+V = np.array(list(product([0, 1], repeat=4)))
+H = np.array(list(product([0, 1], repeat=3)))
+energy = -(V @ b)[:, None] - (H @ c)[None, :] - V @ W @ H.T
+exact = pd.DataFrame({
+    "v": ["".join(map(str, v)) for v in V],
+    "p_exact": np.exp(-energy).sum(axis=1) / np.exp(-energy).sum()
+})
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+v = rng.integers(0, 2, size=(10_000, 4))
+for _ in range(100):
+    h = (rng.random((10_000, 3)) < sigmoid(v @ W + c)).astype(int)
+    v = (rng.random((10_000, 4)) < sigmoid(h @ W.T + b)).astype(int)
+exact["p_gibbs"] = np.bincount(v @ [8, 4, 2, 1], minlength=16) / 10_000
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+x = np.arange(16)
+ax.bar(x - 0.2, exact["p_exact"], width=0.4, label="Exact, by enumerating all 128 states")
+ax.bar(x + 0.2, exact["p_gibbs"], width=0.4, label="Block Gibbs sampling, 10,000 chains of 100 steps")
+ax.set_xticks(x, exact["v"], rotation=90)
+ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+fig.suptitle("Exact and Sampled Probabilities of an RBM's Visible States", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Block Gibbs sampling reproduces the exact probabilities without ever computing Z", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Visible state (v1 v2 v3 v4)")
+ax.set_ylabel("Probability")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, axis="y", alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: computed RBM with 4 visible and 3 hidden units, random parameters and chains with seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The RBM shows the deep learning style of graphical model: units in large layers, a matrix of connections between layers, and a design that makes Gibbs sampling cheap. Its hidden units are given no meaning in advance, and training decides what they represent.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: undirected-models-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the exact probability of each of the 16 visible states of a small restricted Boltzmann machine beside the share of 10,000 block Gibbs chains that ended in that state. The bars match closely for every state, from under 1% for 0000 to about 41% for 1111.
+
+###
+
+When a model's energy has deep, separate valleys, a Gibbs chain can stay in one valley for a long time, and its samples then misrepresent the distribution. This small RBM has no such trap, so its chains agree with the exact answer after a few steps.
+
+## Summary
+
+This tutorial covered [Chapter 16: Structured Probabilistic Models for Deep Learning](https://www.deeplearningbook.org/contents/graphical_models.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, and **Matplotlib** to sample a relay race from a directed graphical model, to count the parameters and the data that its structure saves, and to compute an undirected model's partition function exactly and check Gibbs sampling against it.
+
+For much more on graphical models, including structure learning, the chapter recommends *Probabilistic Graphical Models* by Daphne Koller and Nir Friedman. For the code, see the [NumPy random generator reference](https://numpy.org/doc/stable/reference/random/generator.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `structured-models` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your structured-models repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/structured-models/blob/main/work.qmd
+```
+
+###
+
+The chapter says deep learning practitioners accept models whose marginals or partition functions cannot be computed, as long as they can draw approximate samples or estimate a gradient. Your `work.qmd` checks both kinds of model at a size where the exact answers are still available.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/structured-models/work.html
+```
+
+###
+
+Chapter 17 explains the Monte Carlo methods and Markov chains behind Gibbs sampling. Chapter 18 confronts the partition function of models far too large to enumerate.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "structured-models")
+```

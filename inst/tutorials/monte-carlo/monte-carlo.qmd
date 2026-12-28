@@ -1,0 +1,1216 @@
+---
+title: "Monte Carlo Methods"
+subtitle: "Plain Monte Carlo and importance sampling for a rare event, then Gibbs sampling that mixes slowly, gets stuck in one mode, and escapes with tempering."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 17
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 17: Monte Carlo Methods](https://www.deeplearningbook.org/contents/monte_carlo.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[SciPy](https://docs.scipy.org/doc/scipy/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to estimate expectations by averaging samples, to estimate the chance of a rare event with importance sampling, and to watch Gibbs sampling mix slowly, stall in one mode, and escape with tempering. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `monte-carlo`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Monte Carlo Methods"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named monte-carlo. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Monte Carlo Methods\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A *Las Vegas algorithm* always returns the exact answer or reports failure, while a *Monte Carlo algorithm* returns an answer with random error that shrinks as it spends more time or memory. Machine learning relies on Monte Carlo methods whenever a sum or an integral is too large to compute exactly.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, and `stats` from `scipy`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, and stats from scipy. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats
+```
+
+###
+
+Deep learning samples for three reasons: a minibatch stands in for a sum over the whole training set, a sample stands in for an intractable sum such as the gradient of a log partition function, and sometimes a sample is itself the goal, as when a model generates new examples.
+
+## Monte Carlo and importance sampling
+
+A Monte Carlo estimate replaces a sum or an integral by the average of a function over random samples, with an error that shrinks as the samples grow. This section checks that error for a simple average, then estimates the chance of a rare event, where drawing the samples from a different distribution helps enormously.
+
+### Exercise 1
+
+Add a chunk that estimates the mean of x², for x drawn from a standard normal distribution, by averaging 10, 100, 1,000, and 10,000 draws (seed 1, one generator). Show each estimate and its estimated standard error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that estimates the mean of x², for x drawn from a standard normal distribution, by averaging 10, 100, 1,000, and 10,000 draws (seed 1, one generator). Show each estimate and its estimated standard error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-1-answer
+#| echo: true
+rng = np.random.default_rng(1)
+rows = []
+for n in [10, 100, 1_000, 10_000]:
+    f = rng.normal(size=n) ** 2
+    rows.append({"n": n, "estimate": f.mean(), "standard_error": f.std(ddof=1) / np.sqrt(n)})
+pd.DataFrame(rows).round(4)
+```
+
+###
+
+Each estimate is the average of x² over the draws, and its standard error, the sample standard deviation divided by the square root of n, falls from 0.1600 at 10 draws to 0.0143 at 10,000. The true mean is 1, and the estimates at the two largest sizes, 1.0080 and 0.9961, land within one standard error of it.
+
+### Exercise 2
+
+Change the code to repeat the 100-draw estimate 1,000 times (seed 1). Show the mean and the variance of the 1,000 estimates, beside the variance of x² divided by 100, which is 2 / 100. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-2
+#| echo: false
+learnr2::question(
+  "Change the code to repeat the 100-draw estimate 1,000 times (seed 1). Show the mean and the variance of the 1,000 estimates, beside the variance of x² divided by 100, which is 2 / 100. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-2-answer
+#| echo: true
+rng = np.random.default_rng(1)
+estimates = (rng.normal(size=(1_000, 100)) ** 2).mean(axis=1)
+pd.Series({
+    "mean_of_estimates": estimates.mean(),
+    "variance_of_estimates": estimates.var(),
+    "variance_of_x2_over_n": 2 / 100
+}).round(4)
+```
+
+###
+
+The 1,000 estimates average 0.9931, close to the true value of 1, because the sample average is an *unbiased* estimator. Their variance, 0.0202, matches the variance of x² divided by the number of draws, 0.0200, so four times the draws gives half the standard error.
+
+### Exercise 3
+
+Change the code to estimate s, the probability that a standard normal x exceeds 3. Show the exact value, and the number and share of 1,000 standard normal draws (seed 1) above 3. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-3
+#| echo: false
+learnr2::question(
+  "Change the code to estimate s, the probability that a standard normal x exceeds 3. Show the exact value, and the number and share of 1,000 standard normal draws (seed 1) above 3. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-3-answer
+#| echo: true
+s = stats.norm.sf(3)
+rng = np.random.default_rng(1)
+x = rng.normal(size=1_000)
+print(round(s, 6))
+print((x > 3).sum(), (x > 3).mean())
+```
+
+###
+
+The chance that x exceeds 3 is s = 0.00135, and only 2 of the 1,000 draws exceed it, for an estimate of 0.002. Almost every draw lands where the indicator is zero and contributes nothing, so plain Monte Carlo wastes nearly all of its effort on a rare event.
+
+### Exercise 4
+
+Change the code to estimate s by importance sampling, with 1,000 draws (seed 1) from q, a normal with mean 3 and standard deviation 1. Show the estimate and its standard error. Render.
+
+```default
+p: the standard normal density
+estimate: the average of 1(x > 3) p(x) / q(x) over the draws
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-4
+#| echo: false
+learnr2::question(
+  "Change the code to estimate s by importance sampling, with 1,000 draws (seed 1) from q, a normal with mean 3 and standard deviation 1. Show the estimate and its standard error. Render. p: the standard normal density estimate: the average of 1(x > 3) p(x) / q(x) over the draws In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-4-answer
+#| echo: true
+s = stats.norm.sf(3)
+rng = np.random.default_rng(1)
+x = rng.normal(3, 1, size=1_000)
+terms = (x > 3) * stats.norm.pdf(x) / stats.norm.pdf(x, 3, 1)
+print(round(s, 6))
+print(round(terms.mean(), 6), round(terms.std(ddof=1) / np.sqrt(1_000), 6))
+```
+
+###
+
+Drawing from a normal centered at 3 puts about half the draws above 3, and weighting each one by p(x) / q(x) corrects for sampling from the wrong distribution. The estimate, 0.001456, has a standard error of 0.000084, about 6% of s.
+
+###
+
+*Importance sampling* draws from a proposal q instead of from p, and averages p(x) f(x) / q(x) over the draws. The estimate is unbiased for any q that is positive wherever p(x) f(x) is not zero, but its variance depends strongly on the choice of q.
+
+### Exercise 5
+
+In your own words, what is importance sampling?
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-5
+#| echo: false
+learnr2::question(
+  "In your own words, what is importance sampling?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Importance sampling estimates an expectation under one distribution, p, from samples drawn from another, q, by weighting each sample's value by the ratio p(x) / q(x). The weights keep the average unbiased, and a q that puts its samples where p(x) f(x) is large makes the estimate far more precise than sampling from p.
+
+###
+
+When p or q is known only up to a constant, dividing the weighted sum by the sum of the weights gives *biased importance sampling*. Its bias shrinks as the number of draws grows, so it is asymptotically unbiased.
+
+### Exercise 6
+
+Change the code into a function that repeats a 1,000-draw estimate of s 1,000 times for a normal proposal, all from one generator (seed 1). Show the summaries below for proposals N(0, 1), N(3, 1), and N(0, 0.5). Render.
+
+```default
+mean, median, and standard deviation of the estimates, each divided by s
+share of estimates equal to zero
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-6
+#| echo: false
+learnr2::question(
+  "Change the code into a function that repeats a 1,000-draw estimate of s 1,000 times for a normal proposal, all from one generator (seed 1). Show the summaries below for proposals N(0, 1), N(3, 1), and N(0, 0.5). Render. mean, median, and standard deviation of the estimates, each divided by s share of estimates equal to zero In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-6-answer
+#| echo: true
+s = stats.norm.sf(3)
+rng = np.random.default_rng(1)
+
+def estimates(mean, sd, repeats=1_000, n=1_000):
+    x = rng.normal(mean, sd, size=(repeats, n))
+    return ((x > 3) * stats.norm.pdf(x) / stats.norm.pdf(x, mean, sd)).mean(axis=1)
+
+proposals = {"N(0, 1)": (0, 1), "N(3, 1)": (3, 1), "N(0, 0.5)": (0, 0.5)}
+results = {name: estimates(*q) for name, q in proposals.items()}
+pd.DataFrame({
+    "mean_over_s": [r.mean() / s for r in results.values()],
+    "median_over_s": [np.median(r) / s for r in results.values()],
+    "sd_over_s": [r.std() / s for r in results.values()],
+    "share_zero": [(r == 0).mean() for r in results.values()]
+}, index=list(proposals)).round(3)
+```
+
+###
+
+Sampling from p itself, N(0, 1), gives a standard deviation of 85% of s, and 25.1% of its estimates are zero, so a typical estimate falls short, with a median of 0.741 s. The proposal N(3, 1) cuts the standard deviation to 5.9% of s, while N(0, 0.5) gives zero all 1,000 times, since it almost never draws a value past 3.
+
+### Exercise 7
+
+Change the code to use the optimal proposal, the standard normal restricted to x > 3. Draw 1,000 values from it (seed 1), and show the smallest and largest terms p(x) / q(x), the mean of x, and s. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-7
+#| echo: false
+learnr2::question(
+  "Change the code to use the optimal proposal, the standard normal restricted to x > 3. Draw 1,000 values from it (seed 1), and show the smallest and largest terms p(x) / q(x), the mean of x, and s. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-7-answer
+#| echo: true
+s = stats.norm.sf(3)
+q_star = stats.truncnorm(3, np.inf)
+x = q_star.rvs(size=1_000, random_state=np.random.default_rng(1))
+terms = stats.norm.pdf(x) / q_star.pdf(x)
+print(round(terms.min(), 8), round(terms.max(), 8), round(s, 8))
+print(round(x.mean(), 3))
+```
+
+###
+
+The optimal proposal is proportional to p(x) |f(x)|, here the standard normal cut off at 3, and every term p(x) f(x) / q(x) then equals s exactly, so a single draw would give the answer with zero variance. Building it requires dividing by s, the very number being estimated, so it serves as a guide for choosing q rather than as a method.
+
+### Exercise 8
+
+Change the code back to the function. For proposals N(m, 1), with m from 0 to 6 in steps of 0.25, save as `errors` the relative error from 200 repeats, the estimates' standard deviation divided by s. Show it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-8
+#| echo: false
+learnr2::question(
+  "Change the code back to the function. For proposals N(m, 1), with m from 0 to 6 in steps of 0.25, save as errors the relative error from 200 repeats, the estimates' standard deviation divided by s. Show it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-8-answer
+#| echo: true
+s = stats.norm.sf(3)
+rng = np.random.default_rng(1)
+
+def estimates(mean, sd, repeats=1_000, n=1_000):
+    x = rng.normal(mean, sd, size=(repeats, n))
+    return ((x > 3) * stats.norm.pdf(x) / stats.norm.pdf(x, mean, sd)).mean(axis=1)
+
+means = np.arange(0, 6.25, 0.25)
+errors = pd.DataFrame({
+    "proposal_mean": means,
+    "relative_error": [estimates(m, 1, repeats=200).std() / s for m in means]
+})
+errors.round(3)
+```
+
+###
+
+The relative error falls from 0.825 for plain Monte Carlo, at mean 0, to a minimum of 0.055 at means 3.00 and 3.25, close to the optimal proposal's mean of 3.287. Moving the proposal further right raises the error again, to 0.481 at mean 6, because q then puts too few draws just above 3, where most of the probability lies.
+
+### Exercise 9
+
+Change the code to plot the relative error against the proposal's mean, with the error on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the relative error against the proposal's mean, with the error on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-9-answer
+#| echo: true
+#| fig-alt: "Line plot with markers of the relative error of the importance sampling estimate against the proposal mean from 0 to 6, on a log scale, falling from about 0.8 at 0 to about 0.055 near 3 and rising to about 0.48 at 6."
+s = stats.norm.sf(3)
+rng = np.random.default_rng(1)
+
+def estimates(mean, sd, repeats=1_000, n=1_000):
+    x = rng.normal(mean, sd, size=(repeats, n))
+    return ((x > 3) * stats.norm.pdf(x) / stats.norm.pdf(x, mean, sd)).mean(axis=1)
+
+means = np.arange(0, 6.25, 0.25)
+errors = pd.DataFrame({
+    "proposal_mean": means,
+    "relative_error": [estimates(m, 1, repeats=200).std() / s for m in means]
+})
+
+fig, ax = plt.subplots()
+ax.plot(errors["proposal_mean"], errors["relative_error"], marker="o")
+ax.set_yscale("log")
+plt.show()
+```
+
+###
+
+The log scale shows the error as a valley, falling steadily from mean 0 to its floor near mean 3 and climbing more steeply beyond 5. Overshooting to mean 6 costs less than staying at 0, but still gives almost nine times the error at the floor.
+
+### Exercise 10
+
+Finish the plot. Show the error as a percentage and mark the plain Monte Carlo estimate at mean 0. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the error as a percentage and mark the plain Monte Carlo estimate at mean 0. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: monte-carlo-and-importance-sampling-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the relative error of a 1,000-draw importance sampling estimate of P(x > 3) against the proposal mean from 0 to 6, on a log percentage scale, showing the error falling from about 82 percent for plain Monte Carlo at mean 0 to about 6 percent near mean 3 and rising to about 48 percent at mean 6."
+from matplotlib.ticker import NullLocator, PercentFormatter
+
+s = stats.norm.sf(3)
+rng = np.random.default_rng(1)
+
+def estimates(mean, sd, repeats=1_000, n=1_000):
+    x = rng.normal(mean, sd, size=(repeats, n))
+    return ((x > 3) * stats.norm.pdf(x) / stats.norm.pdf(x, mean, sd)).mean(axis=1)
+
+means = np.arange(0, 6.25, 0.25)
+errors = pd.DataFrame({
+    "proposal_mean": means,
+    "relative_error": [estimates(m, 1, repeats=200).std() / s for m in means]
+})
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(errors["proposal_mean"], errors["relative_error"], marker="o", linewidth=2)
+ax.annotate("Plain Monte Carlo", (0, errors["relative_error"][0]), xytext=(0.6, 0.6),
+            arrowprops={"arrowstyle": "-", "color": "#555555"})
+ax.set_yscale("log")
+ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+ax.set_yticks([0.05, 0.1, 0.2, 0.5, 1])
+ax.yaxis.set_minor_locator(NullLocator())
+fig.suptitle("Error in Estimating P(x > 3) by Importance Sampling from N(m, 1)", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Centering the proposal near 3 cuts the error from about 82% to about 6%", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Mean m of the proposal distribution")
+ax.set_ylabel("Relative error of one estimate (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: simulated, 200 estimates of 1,000 draws for each proposal, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Centering the proposal near 3, where p(x) f(x) is concentrated, cuts the relative error of one 1,000-draw estimate from about 82% to about 6%. Plain Monte Carlo would need more than 200 times as many draws to match that precision.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the relative error of a 1,000-draw importance sampling estimate of P(x > 3), for standard normal x, against the mean m of a normal proposal N(m, 1), on a log scale. The error is about 82% at m = 0, which is plain Monte Carlo, falls to about 6% near m = 3, and rises to about 48% at m = 6.
+
+###
+
+Machine learning uses importance sampling to train neural language models with large vocabularies faster, and to approximate the log-likelihood that a variational autoencoder gives its data. In many dimensions, the ratio p(x) / q(x) can vary so widely that a few draws carry almost all the weight, and the variance of the estimate becomes enormous.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Monte Carlo and importance sampling estimates
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: monte-carlo-and-importance-sampling-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add Monte Carlo and importance sampling estimates In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+monte-carlo $ git log --oneline -3
+6e3b9d2 Add Monte Carlo and importance sampling estimates
+c4a17f0 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Every sample so far came directly from a distribution with a known sampler, normal or truncated normal. Energy-based models offer no such sampler, and drawing from them calls for a Markov chain.
+
+## Markov chains and mixing
+
+When no one can sample from a distribution directly, a Markov chain can: it starts anywhere and updates its state at random, again and again, until its states are close to samples from the target. This section runs Gibbs sampling on a correlated Gaussian and on a distribution with two separated modes, and uses tempering to move between the modes.
+
+### Exercise 1
+
+In a new chunk, run 5,000 Gibbs sweeps (seed 1) from (0, 0) for a standard bivariate normal with correlation 0.99, each drawing x1 given x2, then x2 given x1. Show the first five states, and x1's standard deviation and lag-1 autocorrelation. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-1
+#| echo: false
+learnr2::question(
+  "In a new chunk, run 5,000 Gibbs sweeps (seed 1) from (0, 0) for a standard bivariate normal with correlation 0.99, each drawing x1 given x2, then x2 given x1. Show the first five states, and x1's standard deviation and lag-1 autocorrelation. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-1-answer
+#| echo: true
+def gibbs_gaussian(rho, sweeps, rng):
+    x = np.zeros((sweeps, 2))
+    x1 = x2 = 0.0
+    for i in range(sweeps):
+        x1 = rng.normal(rho * x2, np.sqrt(1 - rho ** 2))
+        x2 = rng.normal(rho * x1, np.sqrt(1 - rho ** 2))
+        x[i] = x1, x2
+    return x
+
+chain = gibbs_gaussian(0.99, 5_000, np.random.default_rng(1))
+print(chain[:5].round(3))
+print(round(chain[:, 0].std(), 3), round(np.corrcoef(chain[:-1, 0], chain[1:, 0])[0, 1], 3))
+```
+
+###
+
+Gibbs sampling updates one variable at a time, drawing it from its conditional distribution given the others, and each state depends only on the one before, which makes the sequence a *Markov chain*. With correlation 0.99, each conditional draw can move x1 only a little, so consecutive values of x1 have a lag-1 autocorrelation of 0.981.
+
+### Exercise 2
+
+Change the code to run the same chain, each with seed 1, for correlations 0, 0.5, 0.9, and 0.99. Show the standard deviation of x1, its lag-1 autocorrelation r, and the effective sample size 5,000 (1 - r) / (1 + r). Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-2
+#| echo: false
+learnr2::question(
+  "Change the code to run the same chain, each with seed 1, for correlations 0, 0.5, 0.9, and 0.99. Show the standard deviation of x1, its lag-1 autocorrelation r, and the effective sample size 5,000 (1 - r) / (1 + r). Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-2-answer
+#| echo: true
+def gibbs_gaussian(rho, sweeps, rng):
+    x = np.zeros((sweeps, 2))
+    x1 = x2 = 0.0
+    for i in range(sweeps):
+        x1 = rng.normal(rho * x2, np.sqrt(1 - rho ** 2))
+        x2 = rng.normal(rho * x1, np.sqrt(1 - rho ** 2))
+        x[i] = x1, x2
+    return x
+
+rows = []
+for rho in [0, 0.5, 0.9, 0.99]:
+    chain = gibbs_gaussian(rho, 5_000, np.random.default_rng(1))
+    r = np.corrcoef(chain[:-1, 0], chain[1:, 0])[0, 1]
+    rows.append({"rho": rho, "sd_x1": chain[:, 0].std(), "lag1": r, "effective_size": 5_000 * (1 - r) / (1 + r)})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+With no correlation the 5,000 sweeps are worth 5,012 independent draws, while at 0.99 they are worth only 48, about one in a hundred. The standard deviation of x1 stays near 1 at every correlation, so the chain samples the right distribution, just slowly.
+
+### Exercise 3
+
+Change the code to work the chapter's two-variable example below. For w = 1 to 5, show the chance that one Gibbs update of b gives -1 when a = 1, and the expected number of updates per such flip. Render.
+
+```default
+energy: E(a, b) = -w a b, with a and b each -1 or 1
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-3
+#| echo: false
+learnr2::question(
+  "Change the code to work the chapter's two-variable example below. For w = 1 to 5, show the chance that one Gibbs update of b gives -1 when a = 1, and the expected number of updates per such flip. Render. energy: E(a, b) = -w a b, with a and b each -1 or 1 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-3-answer
+#| echo: true
+w = np.arange(1, 6)
+flip = np.exp(-w) / (np.exp(w) + np.exp(-w))
+pd.DataFrame({"w": w, "p_flip": flip, "updates_per_flip": 1 / flip}).round(4)
+```
+
+###
+
+Because the two variables prefer to agree, flipping b alone means moving to a state of higher energy, and the chance of doing so falls from 0.1192 at w = 1 to about 0.00005 at w = 5. The expected wait grows from 8.4 updates to 22,027, roughly sevenfold for each unit of w.
+
+### Exercise 4
+
+Change the code to define the energy of a two-mode distribution: an equal mixture of two round normals, as below. Show the energy at each mode and halfway between them. Render.
+
+```default
+means: (-2, -2) and (2, 2), standard deviation 0.5 in each direction
+energy: E(x) = log 2 - log(exp(-d1) + exp(-d2)), where dk = squared distance to mean k / (2 × 0.5²)
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-4
+#| echo: false
+learnr2::question(
+  "Change the code to define the energy of a two-mode distribution: an equal mixture of two round normals, as below. Show the energy at each mode and halfway between them. Render. means: (-2, -2) and (2, 2), standard deviation 0.5 in each direction energy: E(x) = log 2 - log(exp(-d1) + exp(-d2)), where dk = squared distance to mean k / (2 × 0.5²) In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-4-answer
+#| echo: true
+means = np.array([[-2, -2], [2, 2]])
+
+def energy(x1, x2, sd=0.5):
+    d = [((x1 - m1) ** 2 + (x2 - m2) ** 2) / (2 * sd ** 2) for m1, m2 in means]
+    return np.log(2) - np.logaddexp(-d[0], -d[1])
+
+pd.Series(energy(np.array([-2.0, 0.0, 2.0]), np.array([-2.0, 0.0, 2.0])), index=["(-2, -2)", "(0, 0)", "(2, 2)"]).round(3)
+```
+
+###
+
+The energy is 0.693, which is log 2, at each mode and 16.000 halfway between them, so the point (0, 0) is more than e^15 times less likely than a mode. A chain that moves one coordinate at a time must pass through such low-probability regions to get from one mode to the other.
+
+### Exercise 5
+
+Change the code to run 2,000 sweeps of Gibbs sampling on p(x) ∝ exp(-β E(x)) with β = 1, from (-2, -2), drawing each coordinate from a grid (seed 1). Show the three summaries below. Render.
+
+```default
+grid: 1,001 evenly spaced values from -5 to 5
+one draw of x1: weights exp(-β E(g, x2)) over the grid values g, normalized, then one grid value drawn
+summaries: share of sweeps in the upper mode (x1 + x2 > 0), number of mode switches, standard deviation of x1
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-5
+#| echo: false
+learnr2::question(
+  "Change the code to run 2,000 sweeps of Gibbs sampling on p(x) ∝ exp(-β E(x)) with β = 1, from (-2, -2), drawing each coordinate from a grid (seed 1). Show the three summaries below. Render. grid: 1,001 evenly spaced values from -5 to 5 one draw of x1: weights exp(-β E(g, x2)) over the grid values g, normalized, then one grid value drawn summaries: share of sweeps in the upper mode (x1 + x2 > 0), number of mode switches, standard deviation of x1 In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-5-answer
+#| echo: true
+means = np.array([[-2, -2], [2, 2]])
+grid = np.linspace(-5, 5, 1_001)
+
+def energy(x1, x2, sd=0.5):
+    d = [((x1 - m1) ** 2 + (x2 - m2) ** 2) / (2 * sd ** 2) for m1, m2 in means]
+    return np.log(2) - np.logaddexp(-d[0], -d[1])
+
+def gibbs(betas, sweeps, rng, swap=False, start=(-2.0, -2.0)):
+    betas = np.array(betas)
+    x = np.broadcast_to(np.asarray(start, dtype=float), (len(betas), 2)).copy()
+    trace = np.zeros((sweeps, len(betas), 2))
+    for i in range(sweeps):
+        for j in (0, 1):
+            e = energy(grid, x[:, [1]]) if j == 0 else energy(x[:, [0]], grid)
+            w = np.exp(-betas[:, None] * (e - e.min(axis=1, keepdims=True)))
+            cdf = w.cumsum(axis=1)
+            cdf /= cdf[:, -1:]
+            x[:, j] = grid[(cdf < rng.random((len(betas), 1))).sum(axis=1)]
+        if swap:
+            for k in range(len(betas) - 1):
+                if rng.random() < np.exp((betas[k] - betas[k + 1]) * (energy(*x[k]) - energy(*x[k + 1]))):
+                    x[[k, k + 1]] = x[[k + 1, k]]
+        trace[i] = x
+    return trace
+
+def summary(chain):
+    upper = chain.sum(axis=1) > 0
+    return {"upper_share": upper.mean(), "mode_switches": (upper[1:] != upper[:-1]).sum(), "sd_x1": chain[:, 0].std()}
+
+pd.Series(summary(gibbs([1.0], 2_000, np.random.default_rng(1))[:, 0])).round(3)
+```
+
+###
+
+At β = 1 the chain never leaves the lower mode in 2,000 sweeps, so it reports a standard deviation of 0.492 for x1, when the true value is about 2.06. Each sample looks reasonable on its own, and nothing in the chain warns that half of the distribution is missing.
+
+### Exercise 6
+
+Change the code to run 100 chains at β = 1 for 200 sweeps, from starts drawn uniformly in the square [-5, 5]² (seed 1, one generator). Show how many end in the upper mode and how many ever switch modes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-6
+#| echo: false
+learnr2::question(
+  "Change the code to run 100 chains at β = 1 for 200 sweeps, from starts drawn uniformly in the square [-5, 5]² (seed 1, one generator). Show how many end in the upper mode and how many ever switch modes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-6-answer
+#| echo: true
+means = np.array([[-2, -2], [2, 2]])
+grid = np.linspace(-5, 5, 1_001)
+
+def energy(x1, x2, sd=0.5):
+    d = [((x1 - m1) ** 2 + (x2 - m2) ** 2) / (2 * sd ** 2) for m1, m2 in means]
+    return np.log(2) - np.logaddexp(-d[0], -d[1])
+
+def gibbs(betas, sweeps, rng, swap=False, start=(-2.0, -2.0)):
+    betas = np.array(betas)
+    x = np.broadcast_to(np.asarray(start, dtype=float), (len(betas), 2)).copy()
+    trace = np.zeros((sweeps, len(betas), 2))
+    for i in range(sweeps):
+        for j in (0, 1):
+            e = energy(grid, x[:, [1]]) if j == 0 else energy(x[:, [0]], grid)
+            w = np.exp(-betas[:, None] * (e - e.min(axis=1, keepdims=True)))
+            cdf = w.cumsum(axis=1)
+            cdf /= cdf[:, -1:]
+            x[:, j] = grid[(cdf < rng.random((len(betas), 1))).sum(axis=1)]
+        if swap:
+            for k in range(len(betas) - 1):
+                if rng.random() < np.exp((betas[k] - betas[k + 1]) * (energy(*x[k]) - energy(*x[k + 1]))):
+                    x[[k, k + 1]] = x[[k + 1, k]]
+        trace[i] = x
+    return trace
+
+def summary(chain):
+    upper = chain.sum(axis=1) > 0
+    return {"upper_share": upper.mean(), "mode_switches": (upper[1:] != upper[:-1]).sum(), "sd_x1": chain[:, 0].std()}
+
+rng = np.random.default_rng(1)
+trace = gibbs(np.ones(100), 200, rng, start=rng.uniform(-5, 5, size=(100, 2)))
+upper = trace.sum(axis=2) > 0
+print(upper[-1].sum(), (upper[1:] != upper[:-1]).any(axis=0).sum())
+```
+
+###
+
+Started at random points, 42 of the 100 chains end in the upper mode, close to the true half, but only 4 ever switch modes. Together the chains cover both modes, but only because their starting points did, since almost every chain stays in the mode where it began.
+
+### Exercise 7
+
+Change the code to run the chain, each with seed 1, at β = 1, 0.5, 0.25, and 0.1, which flattens the distribution. Show the three summaries for each β. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-7
+#| echo: false
+learnr2::question(
+  "Change the code to run the chain, each with seed 1, at β = 1, 0.5, 0.25, and 0.1, which flattens the distribution. Show the three summaries for each β. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-7-answer
+#| echo: true
+means = np.array([[-2, -2], [2, 2]])
+grid = np.linspace(-5, 5, 1_001)
+
+def energy(x1, x2, sd=0.5):
+    d = [((x1 - m1) ** 2 + (x2 - m2) ** 2) / (2 * sd ** 2) for m1, m2 in means]
+    return np.log(2) - np.logaddexp(-d[0], -d[1])
+
+def gibbs(betas, sweeps, rng, swap=False, start=(-2.0, -2.0)):
+    betas = np.array(betas)
+    x = np.broadcast_to(np.asarray(start, dtype=float), (len(betas), 2)).copy()
+    trace = np.zeros((sweeps, len(betas), 2))
+    for i in range(sweeps):
+        for j in (0, 1):
+            e = energy(grid, x[:, [1]]) if j == 0 else energy(x[:, [0]], grid)
+            w = np.exp(-betas[:, None] * (e - e.min(axis=1, keepdims=True)))
+            cdf = w.cumsum(axis=1)
+            cdf /= cdf[:, -1:]
+            x[:, j] = grid[(cdf < rng.random((len(betas), 1))).sum(axis=1)]
+        if swap:
+            for k in range(len(betas) - 1):
+                if rng.random() < np.exp((betas[k] - betas[k + 1]) * (energy(*x[k]) - energy(*x[k + 1]))):
+                    x[[k, k + 1]] = x[[k + 1, k]]
+        trace[i] = x
+    return trace
+
+def summary(chain):
+    upper = chain.sum(axis=1) > 0
+    return {"upper_share": upper.mean(), "mode_switches": (upper[1:] != upper[:-1]).sum(), "sd_x1": chain[:, 0].std()}
+
+pd.DataFrame([
+    {"beta": beta} | summary(gibbs([beta], 2_000, np.random.default_rng(1))[:, 0])
+    for beta in [1.0, 0.5, 0.25, 0.1]
+]).round(3)
+```
+
+###
+
+Lowering β multiplies every energy difference by β, so the barrier of about 15.3 shrinks to about 3.8 at β = 0.25, and the chain switches modes 136 times. The price is that the chain samples p(x)^β, a flatter distribution, which shows in a standard deviation of 2.215 for x1 against the true 2.06.
+
+### Exercise 8
+
+Change the code to run parallel tempering (seed 1): chains at β = 1 and β = 0.25, where each sweep updates both and then proposes to swap their states, as below. Show both chains' summaries. Render.
+
+```default
+swap probability: min(1, exp((1 - 0.25) (E(x at β = 1) - E(x at β = 0.25))))
+```
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: markov-chains-and-mixing-8
+#| echo: false
+learnr2::question(
+  "Change the code to run parallel tempering (seed 1): chains at β = 1 and β = 0.25, where each sweep updates both and then proposes to swap their states, as below. Show both chains' summaries. Render. swap probability: min(1, exp((1 - 0.25) (E(x at β = 1) - E(x at β = 0.25)))) In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-8-answer
+#| echo: true
+means = np.array([[-2, -2], [2, 2]])
+grid = np.linspace(-5, 5, 1_001)
+
+def energy(x1, x2, sd=0.5):
+    d = [((x1 - m1) ** 2 + (x2 - m2) ** 2) / (2 * sd ** 2) for m1, m2 in means]
+    return np.log(2) - np.logaddexp(-d[0], -d[1])
+
+def gibbs(betas, sweeps, rng, swap=False, start=(-2.0, -2.0)):
+    betas = np.array(betas)
+    x = np.broadcast_to(np.asarray(start, dtype=float), (len(betas), 2)).copy()
+    trace = np.zeros((sweeps, len(betas), 2))
+    for i in range(sweeps):
+        for j in (0, 1):
+            e = energy(grid, x[:, [1]]) if j == 0 else energy(x[:, [0]], grid)
+            w = np.exp(-betas[:, None] * (e - e.min(axis=1, keepdims=True)))
+            cdf = w.cumsum(axis=1)
+            cdf /= cdf[:, -1:]
+            x[:, j] = grid[(cdf < rng.random((len(betas), 1))).sum(axis=1)]
+        if swap:
+            for k in range(len(betas) - 1):
+                if rng.random() < np.exp((betas[k] - betas[k + 1]) * (energy(*x[k]) - energy(*x[k + 1]))):
+                    x[[k, k + 1]] = x[[k + 1, k]]
+        trace[i] = x
+    return trace
+
+def summary(chain):
+    upper = chain.sum(axis=1) > 0
+    return {"upper_share": upper.mean(), "mode_switches": (upper[1:] != upper[:-1]).sum(), "sd_x1": chain[:, 0].std()}
+
+trace = gibbs([1.0, 0.25], 2_000, np.random.default_rng(1), swap=True)
+pd.DataFrame([summary(trace[:, 0]), summary(trace[:, 1])], index=["beta 1", "beta 0.25"]).round(3)
+```
+
+###
+
+*Parallel tempering* runs chains at several values of β and sometimes swaps their states, so the flat chain crosses the barrier and hands its state to the β = 1 chain. That chain now switches modes 432 times and spends 48.0% of its sweeps in the upper mode, with a standard deviation of 2.070 against the true 2.06, while still sampling the target itself.
+
+### Exercise 9
+
+Change the code to plot x1 against the sweep number for the plain Gibbs chain at β = 1 and for the β = 1 chain of parallel tempering. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: markov-chains-and-mixing-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot x1 against the sweep number for the plain Gibbs chain at β = 1 and for the β = 1 chain of parallel tempering. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-9-answer
+#| echo: true
+#| fig-alt: "Line plot of x1 over 2,000 sweeps for two chains, with the parallel tempering chain in blue jumping between about -2 and 2 many times and the plain Gibbs chain in orange staying between about -3.5 and -0.5."
+means = np.array([[-2, -2], [2, 2]])
+grid = np.linspace(-5, 5, 1_001)
+
+def energy(x1, x2, sd=0.5):
+    d = [((x1 - m1) ** 2 + (x2 - m2) ** 2) / (2 * sd ** 2) for m1, m2 in means]
+    return np.log(2) - np.logaddexp(-d[0], -d[1])
+
+def gibbs(betas, sweeps, rng, swap=False, start=(-2.0, -2.0)):
+    betas = np.array(betas)
+    x = np.broadcast_to(np.asarray(start, dtype=float), (len(betas), 2)).copy()
+    trace = np.zeros((sweeps, len(betas), 2))
+    for i in range(sweeps):
+        for j in (0, 1):
+            e = energy(grid, x[:, [1]]) if j == 0 else energy(x[:, [0]], grid)
+            w = np.exp(-betas[:, None] * (e - e.min(axis=1, keepdims=True)))
+            cdf = w.cumsum(axis=1)
+            cdf /= cdf[:, -1:]
+            x[:, j] = grid[(cdf < rng.random((len(betas), 1))).sum(axis=1)]
+        if swap:
+            for k in range(len(betas) - 1):
+                if rng.random() < np.exp((betas[k] - betas[k + 1]) * (energy(*x[k]) - energy(*x[k + 1]))):
+                    x[[k, k + 1]] = x[[k + 1, k]]
+        trace[i] = x
+    return trace
+
+def summary(chain):
+    upper = chain.sum(axis=1) > 0
+    return {"upper_share": upper.mean(), "mode_switches": (upper[1:] != upper[:-1]).sum(), "sd_x1": chain[:, 0].std()}
+
+plain = gibbs([1.0], 2_000, np.random.default_rng(1))[:, 0]
+tempered = gibbs([1.0, 0.25], 2_000, np.random.default_rng(1), swap=True)[:, 0]
+
+fig, ax = plt.subplots()
+ax.plot(tempered[:, 0], label="parallel tempering")
+ax.plot(plain[:, 0], label="plain gibbs")
+ax.legend()
+plt.show()
+```
+
+###
+
+The plain chain hugs x1 = -2 for all 2,000 sweeps, while the β = 1 chain of parallel tempering jumps between -2 and 2 again and again. Between jumps it lingers in one mode, just as the plain chain does.
+
+### Exercise 10
+
+Finish the plot. Draw the tempering chain thinner and lighter, and the plain chain on top. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: markov-chains-and-mixing-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Draw the tempering chain thinner and lighter, and the plain chain on top. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: markov-chains-and-mixing-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of x1 over 2,000 Gibbs sweeps for two chains at beta 1 sampling a two-mode distribution, showing the plain Gibbs chain in orange staying near -2 throughout, while the parallel tempering chain in light blue behind it jumps between -2 and 2 hundreds of times."
+means = np.array([[-2, -2], [2, 2]])
+grid = np.linspace(-5, 5, 1_001)
+
+def energy(x1, x2, sd=0.5):
+    d = [((x1 - m1) ** 2 + (x2 - m2) ** 2) / (2 * sd ** 2) for m1, m2 in means]
+    return np.log(2) - np.logaddexp(-d[0], -d[1])
+
+def gibbs(betas, sweeps, rng, swap=False, start=(-2.0, -2.0)):
+    betas = np.array(betas)
+    x = np.broadcast_to(np.asarray(start, dtype=float), (len(betas), 2)).copy()
+    trace = np.zeros((sweeps, len(betas), 2))
+    for i in range(sweeps):
+        for j in (0, 1):
+            e = energy(grid, x[:, [1]]) if j == 0 else energy(x[:, [0]], grid)
+            w = np.exp(-betas[:, None] * (e - e.min(axis=1, keepdims=True)))
+            cdf = w.cumsum(axis=1)
+            cdf /= cdf[:, -1:]
+            x[:, j] = grid[(cdf < rng.random((len(betas), 1))).sum(axis=1)]
+        if swap:
+            for k in range(len(betas) - 1):
+                if rng.random() < np.exp((betas[k] - betas[k + 1]) * (energy(*x[k]) - energy(*x[k + 1]))):
+                    x[[k, k + 1]] = x[[k + 1, k]]
+        trace[i] = x
+    return trace
+
+def summary(chain):
+    upper = chain.sum(axis=1) > 0
+    return {"upper_share": upper.mean(), "mode_switches": (upper[1:] != upper[:-1]).sum(), "sd_x1": chain[:, 0].std()}
+
+plain = gibbs([1.0], 2_000, np.random.default_rng(1))[:, 0]
+tempered = gibbs([1.0, 0.25], 2_000, np.random.default_rng(1), swap=True)[:, 0]
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(tempered[:, 0], linewidth=0.6, alpha=0.6, color="#1f77b4", label="Parallel tempering, chain at β = 1")
+ax.plot(plain[:, 0], linewidth=1.2, color="#ff7f0e", label="Plain Gibbs sampling at β = 1")
+fig.suptitle("x1 Along Two Markov Chains Sampling a Two-Mode Distribution", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Plain Gibbs never leaves its starting mode, while tempering crosses hundreds of times", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Gibbs sweep")
+ax.set_ylabel("x1")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.set_ylim(-4.5, 6)
+ax.legend(frameon=False, loc="upper center", ncol=2)
+fig.text(0.01, 0.01, "Source: simulated chains for an equal mixture of normals at (-2, -2) and (2, 2), seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The finished plot puts the plain chain on top, so its band near -2 stands out against the jumps to 2 behind it. Both chains use the same Gibbs update at β = 1, and the swaps with a flatter chain make all the difference.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: markov-chains-and-mixing-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows x1 over 2,000 Gibbs sweeps for two chains at β = 1 sampling an equal mixture of normals centered at (-2, -2) and (2, 2). The plain Gibbs chain stays near -2 throughout, while the chain that swaps states with a flatter chain jumps between -2 and 2 hundreds of times.
+
+###
+
+Deep models show the same trap, as when a deep Boltzmann machine fit to handwritten digits yields a Gibbs chain that seldom switches to a different digit. The chapter suggests that running the chain in a learned representation, where the modes sit closer together, can help it mix, while tempering has not yet solved the problem for large models.
+
+## Summary
+
+This tutorial covered [Chapter 17: Monte Carlo Methods](https://www.deeplearningbook.org/contents/monte_carlo.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **SciPy**, **pandas**, and **Matplotlib** to estimate expectations by averaging samples, to estimate the chance of a rare event with importance sampling, and to watch Gibbs sampling mix slowly, stall in one mode, and escape with tempering.
+
+For more on Markov chain Monte Carlo, the chapter recommends *Probabilistic Graphical Models* by Daphne Koller and Nir Friedman. For the code, see the [SciPy statistics reference](https://docs.scipy.org/doc/scipy/reference/stats.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `monte-carlo` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your monte-carlo repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/monte-carlo/blob/main/work.qmd
+```
+
+###
+
+A Monte Carlo estimate is unbiased, but its precision depends on where the samples land, which importance sampling controls through its proposal and a Markov chain through how well it mixes. Your `work.qmd` shows both succeeding and failing on problems small enough to check against exact answers.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/monte-carlo/work.html
+```
+
+###
+
+Chapter 18 takes on the partition function itself, which training an energy-based model must handle somehow. Chapter 19 covers approximate inference, the other main route around intractable sums.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "monte-carlo")
+```

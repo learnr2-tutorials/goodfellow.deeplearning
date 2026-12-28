@@ -1,0 +1,1410 @@
+---
+title: "Optimization for Training Deep Models"
+subtitle: "Minibatch and stochastic gradients for a breast tumor classifier, then six optimizers racing down a narrow quadratic canyon."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 8
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 8: Optimization for Training Deep Models](https://www.deeplearningbook.org/contents/optimization.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, and **[scikit-learn](https://scikit-learn.org/stable/)** to estimate gradients from small samples of a dataset, train a classifier by batch and stochastic gradient descent, and compare momentum and adaptive learning rates on a made-up quadratic cost. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `optimization`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Optimization for Training Deep Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named optimization. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Optimization for Training Deep Models\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+The chapter's first point is that training a model is not the same as optimizing a function. What matters is the error on data the model has never seen, so the training cost is only a stand-in for it, and training usually halts well before that cost reaches its minimum.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, and `load_breast_cancer` from `sklearn.datasets`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, and load_breast_cancer from sklearn.datasets. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer
+```
+
+###
+
+This tutorial uses no deep learning library. Each optimizer in the chapter takes only a few lines of **NumPy**, and writing those lines yourself shows exactly what a library's optimizer does with each gradient.
+
+## Batch, minibatch and stochastic gradients
+
+A model's cost is an average over its training examples, and so is the gradient of that cost. This section fits a logistic regression to 569 breast tumors and asks how well a handful of tumors can stand in for all of them when computing that gradient.
+
+### Exercise 1
+
+Start a new chunk that loads the breast cancer data that come with **scikit-learn**. Show the size of the feature matrix and how many tumors are benign and how many malignant. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the breast cancer data that come with scikit-learn. Show the size of the feature matrix and how many tumors are benign and how many malignant. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-1-answer
+#| echo: true
+cancer = load_breast_cancer()
+print(cancer.data.shape)
+pd.Series(cancer.target_names[cancer.target]).value_counts()
+```
+
+###
+
+The [scikit-learn documentation](https://scikit-learn.org/stable/datasets/toy_dataset.html#breast-cancer-dataset) describes 569 tumors, each with 30 features measured on a digitized image of cells taken from a breast mass by a fine needle. The features are ten cell measurements, such as radius and texture, each given as a mean, a standard error, and a worst value.
+
+### Exercise 2
+
+Change the code to standardize each feature, put a column of ones in front for the intercept, and call the result `X`, with labels `y`. Show the size of `X`, and the means and standard deviations of its first four columns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-2
+#| echo: false
+learnr2::question(
+  "Change the code to standardize each feature, put a column of ones in front for the intercept, and call the result X, with labels y. Show the size of X, and the means and standard deviations of its first four columns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-2-answer
+#| echo: true
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+print(X.shape)
+pd.DataFrame({"mean": X.mean(axis=0), "sd": X.std(axis=0)},
+             index=["ones"] + list(cancer.feature_names)).head(4).round(3) + 0.0
+```
+
+###
+
+In these data a label of 1 means benign, so the model will estimate the chance that a tumor is benign. Standardizing puts all 30 features on one scale, so that no feature's units dominate the gradient.
+
+### Exercise 3
+
+Change the code to define the average cross-entropy loss of a logistic regression and its gradient, as functions of the weights `w`, the features, and the labels. Show both at `w` equal to zero, with the loss next to log 2. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-3
+#| echo: false
+learnr2::question(
+  "Change the code to define the average cross-entropy loss of a logistic regression and its gradient, as functions of the weights w, the features, and the labels. Show both at w equal to zero, with the loss next to log 2. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-3-answer
+#| echo: true
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+w = np.zeros(X.shape[1])
+print(round(loss(w, X, y), 4), round(np.log(2), 4))
+print(np.linalg.norm(gradient(w, X, y)).round(4))
+```
+
+###
+
+With every weight at 0, the model gives each tumor a probability of 0.5, so the loss is log 2, or 0.6931, whatever the labels. The gradient there has length 1.4181, and every training run in this section starts by stepping against it.
+
+### Exercise 4
+
+Change the code to draw 32 tumors at random without replacement, with seed 1, and compute the gradient at zero from those tumors alone. Show the length of the full gradient, of the estimate, and of their difference. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-4
+#| echo: false
+learnr2::question(
+  "Change the code to draw 32 tumors at random without replacement, with seed 1, and compute the gradient at zero from those tumors alone. Show the length of the full gradient, of the estimate, and of their difference. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-4-answer
+#| echo: true
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+w = np.zeros(X.shape[1])
+rng = np.random.default_rng(1)
+rows = rng.choice(len(y), size=32, replace=False)
+g_all = gradient(w, X, y)
+g_batch = gradient(w, X[rows], y[rows])
+print(np.linalg.norm(g_all).round(4), np.linalg.norm(g_batch).round(4))
+print(np.linalg.norm(g_batch - g_all).round(4))
+```
+
+###
+
+The 32 tumors give a gradient of length 1.3657 against the full 1.4181, and the two differ by a vector of length 0.3055. That is an error of about a fifth, from a sum over 32 tumors instead of 569.
+
+### Exercise 5
+
+Change the code to repeat that draw 1,000 times for minibatches of 1, 4, 16, 64, 256, and 569 tumors. Show each size's root mean squared error, and that error times the square root of the size. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-5
+#| echo: false
+learnr2::question(
+  "Change the code to repeat that draw 1,000 times for minibatches of 1, 4, 16, 64, 256, and 569 tumors. Show each size's root mean squared error, and that error times the square root of the size. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-5-answer
+#| echo: true
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+w = np.zeros(X.shape[1])
+g_all = gradient(w, X, y)
+rng = np.random.default_rng(1)
+results = []
+for m in [1, 4, 16, 64, 256, 569]:
+    errors = [np.linalg.norm(gradient(w, X[rows], y[rows]) - g_all)
+              for rows in (rng.choice(len(y), size=m, replace=False) for _ in range(1000))]
+    rms = np.sqrt(np.mean(np.square(errors)))
+    results.append({"batch_size": m, "rms_error": rms, "rms_error_times_sqrt_m": rms * np.sqrt(m)})
+pd.DataFrame(results).round(3)
+```
+
+###
+
+Up to 64 tumors, the error times √m stays near 2.37, so the error falls like 1 over √m, the rule for the standard error of a mean. Sixteen times as many tumors buys only a fourth of the error, and a single tumor's gradient is off by 2.366, more than the length of the gradient it estimates.
+
+###
+
+Past 64 tumors the error falls faster than that rule, and at 569 it is exactly 0, because a sample drawn without replacement from 569 tumors that has 569 members is the whole set. The 1 over √m rule assumes examples drawn fresh from an endless supply, as when new data keep arriving.
+
+### Exercise 6
+
+Change the code to write a function that trains for 50 epochs, reshuffling with seed 1 each epoch, and records the full loss after each. Run it with batch size 569 and learning rate 0.2, and show the loss at selected epochs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-6
+#| echo: false
+learnr2::question(
+  "Change the code to write a function that trains for 50 epochs, reshuffling with seed 1 each epoch, and records the full loss after each. Run it with batch size 569 and learning rate 0.2, and show the loss at selected epochs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-6-answer
+#| echo: true
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+def train(batch_size, lr, epochs=50, seed=1):
+    rng = np.random.default_rng(seed)
+    w = np.zeros(X.shape[1])
+    losses = [loss(w, X, y)]
+    for epoch in range(epochs):
+        order = rng.permutation(len(y))
+        for first in range(0, len(y), batch_size):
+            rows = order[first:first + batch_size]
+            w = w - lr * gradient(w, X[rows], y[rows])
+        losses.append(loss(w, X, y))
+    return np.array(losses)
+
+batch = train(569, 0.2)
+pd.Series(batch, name="loss").iloc[[0, 1, 2, 5, 10, 20, 50]].round(4)
+```
+
+###
+
+With a batch size of 569, every step uses every tumor, so this is *batch* gradient descent, one step per epoch. After 50 steps the loss is 0.1023 and still falling slowly.
+
+###
+
+The loss being minimized stands in for what we care about, the share of tumors put in the wrong class, which has no useful gradient. The chapter calls such a stand-in a *surrogate loss*, and notes that it can keep improving after the count of mistakes stops falling, by pushing the two classes farther apart.
+
+### Exercise 7
+
+Change the code to also train with minibatches of 32 tumors and with single tumors, at the same learning rate. Show the three losses at epochs 1, 2, 5, 10, 20, and 50. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-7
+#| echo: false
+learnr2::question(
+  "Change the code to also train with minibatches of 32 tumors and with single tumors, at the same learning rate. Show the three losses at epochs 1, 2, 5, 10, 20, and 50. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-7-answer
+#| echo: true
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+def train(batch_size, lr, epochs=50, seed=1):
+    rng = np.random.default_rng(seed)
+    w = np.zeros(X.shape[1])
+    losses = [loss(w, X, y)]
+    for epoch in range(epochs):
+        order = rng.permutation(len(y))
+        for first in range(0, len(y), batch_size):
+            rows = order[first:first + batch_size]
+            w = w - lr * gradient(w, X[rows], y[rows])
+        losses.append(loss(w, X, y))
+    return np.array(losses)
+
+runs = pd.DataFrame({
+    "batch": train(569, 0.2),
+    "minibatch of 32": train(32, 0.2),
+    "stochastic": train(1, 0.2),
+})
+runs.iloc[[1, 2, 5, 10, 20, 50]].round(4)
+```
+
+###
+
+Every epoch costs the same 569 per-tumor gradients, but batch descent turns them into 1 step, minibatches of 32 into 18 steps, and single tumors into 569. After one epoch the run with single tumors is at 0.0695, already below where batch descent ends after 50.
+
+###
+
+The single-tumor run does not fall steadily, and its loss climbs from 0.0530 at epoch 5 to 0.0693 at epoch 10. A gradient from one tumor stays noisy even near the minimum, so a fixed learning rate keeps knocking the weights around.
+
+### Exercise 8
+
+Change the code to add a fourth run with single tumors whose learning rate falls in a straight line from 0.2 to 0.002 over the 50 epochs. Show the four losses at the same epochs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-8
+#| echo: false
+learnr2::question(
+  "Change the code to add a fourth run with single tumors whose learning rate falls in a straight line from 0.2 to 0.002 over the 50 epochs. Show the four losses at the same epochs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-8-answer
+#| echo: true
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+def train(batch_size, lr, epochs=50, seed=1, decay=False):
+    rng = np.random.default_rng(seed)
+    w = np.zeros(X.shape[1])
+    losses = [loss(w, X, y)]
+    tau = epochs * int(np.ceil(len(y) / batch_size))
+    k = 0
+    for epoch in range(epochs):
+        order = rng.permutation(len(y))
+        for first in range(0, len(y), batch_size):
+            rows = order[first:first + batch_size]
+            eps = lr * (1 - 0.99 * k / tau) if decay else lr
+            w = w - eps * gradient(w, X[rows], y[rows])
+            k += 1
+        losses.append(loss(w, X, y))
+    return np.array(losses)
+
+runs = pd.DataFrame({
+    "batch": train(569, 0.2),
+    "minibatch of 32": train(32, 0.2),
+    "stochastic": train(1, 0.2),
+    "stochastic, decaying rate": train(1, 0.2, decay=True),
+})
+runs.iloc[[1, 2, 5, 10, 20, 50]].round(4)
+```
+
+###
+
+The chapter suggests this schedule, a straight-line fall to about 1% of the starting rate, then holding the rate there. The run with the falling rate ends lowest of the four, at 0.0400, though early on, while its rate is still large, it jumps to 0.0635 at epoch 10.
+
+###
+
+For stochastic gradient descent to settle at a minimum in theory, the learning rates must add up to infinity while their squares add up to a finite number. The first condition lets the weights travel as far as they need, and the second makes the noise in the steps die away.
+
+### Exercise 9
+
+Change the code to plot the four loss curves against the epoch, with the loss on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the four loss curves against the epoch, with the loss on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-9-answer
+#| echo: true
+#| fig-alt: "Line plot of training loss on a log scale against epoch for four ways of training a logistic regression, showing the batch curve falling slowly while the minibatch and two single-tumor curves drop sharply in the first epoch, with the plain single-tumor curve bouncing up and down."
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+def train(batch_size, lr, epochs=50, seed=1, decay=False):
+    rng = np.random.default_rng(seed)
+    w = np.zeros(X.shape[1])
+    losses = [loss(w, X, y)]
+    tau = epochs * int(np.ceil(len(y) / batch_size))
+    k = 0
+    for epoch in range(epochs):
+        order = rng.permutation(len(y))
+        for first in range(0, len(y), batch_size):
+            rows = order[first:first + batch_size]
+            eps = lr * (1 - 0.99 * k / tau) if decay else lr
+            w = w - eps * gradient(w, X[rows], y[rows])
+            k += 1
+        losses.append(loss(w, X, y))
+    return np.array(losses)
+
+runs = pd.DataFrame({
+    "batch": train(569, 0.2),
+    "minibatch of 32": train(32, 0.2),
+    "stochastic": train(1, 0.2),
+    "stochastic, decaying rate": train(1, 0.2, decay=True),
+})
+runs.plot(logy=True)
+plt.show()
+```
+
+###
+
+The batch curve falls slowly from start to finish, while the other three drop most of the way in the first epoch. The plain single-tumor run keeps bouncing after that, and the run with a falling rate settles lower.
+
+### Exercise 10
+
+Finish the plot. Draw the plain single-tumor run in gray, and label the log scale with plain numbers. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Draw the plain single-tumor run in gray, and label the log scale with plain numbers. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: batch-minibatch-and-stochastic-gradients-10-answer
+#| echo: true
+#| fig-alt: "Finished line plot of training loss on a log scale against epoch for batch, minibatch, and two single-tumor runs of gradient descent on the breast cancer data, showing the single-tumor runs below the batch run's final loss after one epoch, and the run with a falling learning rate ending lowest."
+cancer = load_breast_cancer()
+X = (cancer.data - cancer.data.mean(axis=0)) / cancer.data.std(axis=0)
+X = np.column_stack([np.ones(len(X)), X])
+y = cancer.target
+
+def loss(w, X, y):
+    z = X @ w
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+def gradient(w, X, y):
+    p = 1 / (1 + np.exp(-(X @ w)))
+    return X.T @ (p - y) / len(y)
+
+def train(batch_size, lr, epochs=50, seed=1, decay=False):
+    rng = np.random.default_rng(seed)
+    w = np.zeros(X.shape[1])
+    losses = [loss(w, X, y)]
+    tau = epochs * int(np.ceil(len(y) / batch_size))
+    k = 0
+    for epoch in range(epochs):
+        order = rng.permutation(len(y))
+        for first in range(0, len(y), batch_size):
+            rows = order[first:first + batch_size]
+            eps = lr * (1 - 0.99 * k / tau) if decay else lr
+            w = w - eps * gradient(w, X[rows], y[rows])
+            k += 1
+        losses.append(loss(w, X, y))
+    return np.array(losses)
+
+runs = pd.DataFrame({
+    "batch": train(569, 0.2),
+    "minibatch of 32": train(32, 0.2),
+    "stochastic": train(1, 0.2),
+    "stochastic, decaying rate": train(1, 0.2, decay=True),
+})
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+colors = {"batch": "#1f77b4", "minibatch of 32": "#2ca02c", "stochastic": "#bbbbbb", "stochastic, decaying rate": "#d62728"}
+for name in runs.columns:
+    ax.plot(runs.index, runs[name], color=colors[name], linewidth=2, label=name)
+ax.set_yscale("log")
+ax.set_yticks([0.04, 0.06, 0.1, 0.2, 0.4, 0.7], ["0.04", "0.06", "0.1", "0.2", "0.4", "0.7"])
+ax.minorticks_off()
+fig.suptitle("Training Loss by Epoch for Logistic Regression on Breast Tumors", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("At the same learning rate, one pass of stochastic descent beats 50 passes of batch descent", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Epoch (one pass through the 569 tumors)")
+ax.set_ylabel("Cross-entropy (log scale)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: scikit-learn breast cancer data, 569 tumors, 30 standardized features; learning rate 0.2, seed 1", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+This cost is convex, a single bowl with no traps, so every run is heading to the same place. A deep network's cost has many local minima, but the chapter argues that most of them are nearly as good as the best one, and that saddle points and flat regions are the bigger obstacles in high dimensions.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the training loss of a logistic regression on 569 breast tumors over 50 epochs, for four ways of taking gradient steps. The runs that step after every tumor drop furthest in the first epoch, the batch run trails throughout, and the run with a falling learning rate ends lowest.
+
+###
+
+Some costs contain *cliffs*, regions where the gradient is suddenly enormous and a single step can throw the weights far away. The usual fix is gradient clipping, which caps the length of each step, and the chapter flags it as especially useful for recurrent networks.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add minibatch gradient descent
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: batch-minibatch-and-stochastic-gradients-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add minibatch gradient descent In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+optimization $ git log --oneline -3
+5c1e7a9 Add minibatch gradient descent
+2b7f9a3 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+In practice the batch size is set by hardware as much as by statistics. Larger batches keep parallel hardware busy, powers of 2 often run fastest on GPUs, and small batches add noise that can act as a regularizer.
+
+## Momentum and adaptive learning rates
+
+A cost that curves steeply in one direction and gently in another forms a long, narrow canyon, and plain gradient descent spends its steps crossing the canyon instead of running along it. This section builds such a canyon from made-up numbers and sends six optimizers down it.
+
+### Exercise 1
+
+Start a new chunk that defines the quadratic cost ½ θᵀ H θ, with H = [[50.5, 49.5], [49.5, 50.5]], for one point or a whole path of points. Show the eigenvalues and eigenvectors of H and the cost at the start, (-20, 15). Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that defines the quadratic cost ½ θᵀ H θ, with H = [[50.5, 49.5], [49.5, 50.5]], for one point or a whole path of points. Show the eigenvalues and eigenvectors of H and the cost at the start, (-20, 15). Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-1-answer
+#| echo: true
+H = np.array([[50.5, 49.5], [49.5, 50.5]])
+start = np.array([-20.0, 15.0])
+
+def cost(path, H):
+    return 0.5 * np.sum((path @ H) * path, axis=-1)
+
+values, vectors = np.linalg.eigh(H)
+print(values)
+print(vectors.round(3))
+print(cost(start, H))
+```
+
+###
+
+The eigenvalues 1 and 100 are the cost's curvature along the canyon's floor, the direction (-0.707, 0.707), and across its walls, the direction (0.707, 0.707). Their ratio, the condition number, is 100, and the start sits 931.25 above the minimum at the origin.
+
+### Exercise 2
+
+Change the code to write a function that returns the 100-step path of gradient descent from a start point. Run it with learning rate 0.019. Show the first five points and the cost at steps 0, 10, 25, 50, and 100. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-2
+#| echo: false
+learnr2::question(
+  "Change the code to write a function that returns the 100-step path of gradient descent from a start point. Run it with learning rate 0.019. Show the first five points and the cost at steps 0, 10, 25, 50, and 100. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-2-answer
+#| echo: true
+H = np.array([[50.5, 49.5], [49.5, 50.5]])
+start = np.array([-20.0, 15.0])
+
+def cost(path, H):
+    return 0.5 * np.sum((path @ H) * path, axis=-1)
+
+def optimize(method, lr, H, start, steps=100):
+    theta = start.copy()
+    path = [theta]
+    for t in range(1, steps + 1):
+        g = H @ theta
+        if method == "gradient descent":
+            theta = theta - lr * g
+        path.append(theta)
+    return np.array(path)
+
+path = optimize("gradient descent", 0.019, H, start)
+print(path[:5].round(2))
+pd.Series(cost(path, H), name="cost").iloc[[0, 10, 25, 50, 100]].round(4)
+```
+
+###
+
+The second coordinate goes 15, 19.42, 14.82, 18.34, 14.57, so each step jumps back across the canyon while the path drifts slowly along it. A rate of 0.019 is just under 2 over 100, the largest rate at which the steep direction does not blow up, and along the gentle floor that rate brings the cost down only to 6.6051.
+
+### Exercise 3
+
+Change the function to take the name of a method, and add momentum with α = 0.9. Show the cost at the same steps for gradient descent and momentum, both at learning rate 0.019. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-3
+#| echo: false
+learnr2::question(
+  "Change the function to take the name of a method, and add momentum with α = 0.9. Show the cost at the same steps for gradient descent and momentum, both at learning rate 0.019. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-3-answer
+#| echo: true
+H = np.array([[50.5, 49.5], [49.5, 50.5]])
+start = np.array([-20.0, 15.0])
+
+def cost(path, H):
+    return 0.5 * np.sum((path @ H) * path, axis=-1)
+
+def optimize(method, lr, H, start, steps=100):
+    theta = start.copy()
+    v, r, s = np.zeros(2), np.zeros(2), np.zeros(2)
+    path = [theta]
+    for t in range(1, steps + 1):
+        g = H @ theta
+        if method == "gradient descent":
+            theta = theta - lr * g
+        elif method == "momentum":
+            v = 0.9 * v - lr * g
+            theta = theta + v
+        path.append(theta)
+    return np.array(path)
+
+pd.DataFrame({method: cost(optimize(method, 0.019, H, start), H)
+              for method in ["gradient descent", "momentum"]}).iloc[[0, 10, 25, 50, 100]].round(4)
+```
+
+###
+
+Momentum keeps a *velocity*, a running sum of past gradients that shrinks by a factor of α each step, and moves by the velocity instead of by the gradient. Along the floor, successive gradients agree and add up, while across the canyon they flip sign and cancel, so momentum ends at 0.0250 against 6.6051.
+
+###
+
+With α = 0.9, a gradient that never changes builds up a step 1 over (1 − α), or 10 times, as long as plain gradient descent's. The chapter compares the method to a puck sliding on ice, with a drag term proportional to its speed so that it eventually comes to rest.
+
+### Exercise 4
+
+Change the function to add Nesterov momentum, which takes the gradient after a trial step along the current velocity. Show the costs again, with Nesterov momentum at learning rates 0.019 and 0.01. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-4
+#| echo: false
+learnr2::question(
+  "Change the function to add Nesterov momentum, which takes the gradient after a trial step along the current velocity. Show the costs again, with Nesterov momentum at learning rates 0.019 and 0.01. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-4-answer
+#| echo: true
+H = np.array([[50.5, 49.5], [49.5, 50.5]])
+start = np.array([-20.0, 15.0])
+
+def cost(path, H):
+    return 0.5 * np.sum((path @ H) * path, axis=-1)
+
+def optimize(method, lr, H, start, steps=100):
+    theta = start.copy()
+    v, r, s = np.zeros(2), np.zeros(2), np.zeros(2)
+    path = [theta]
+    for t in range(1, steps + 1):
+        g = H @ theta
+        if method == "gradient descent":
+            theta = theta - lr * g
+        elif method == "momentum":
+            v = 0.9 * v - lr * g
+            theta = theta + v
+        elif method == "Nesterov":
+            v = 0.9 * v - lr * (H @ (theta + 0.9 * v))
+            theta = theta + v
+        path.append(theta)
+    return np.array(path)
+
+pd.DataFrame({
+    "gradient descent": cost(optimize("gradient descent", 0.019, H, start), H),
+    "momentum": cost(optimize("momentum", 0.019, H, start), H),
+    "Nesterov at 0.019": cost(optimize("Nesterov", 0.019, H, start), H),
+    "Nesterov at 0.01": cost(optimize("Nesterov", 0.01, H, start), H),
+}).iloc[[0, 10, 25, 50, 100]]
+```
+
+###
+
+At 0.019 Nesterov momentum explodes, to a cost of about 3.3 × 10⁶⁶ after 100 steps, because its look-ahead makes the steep direction unstable at a rate that plain momentum survives. At 0.01 it ends at 0.000058, the best so far.
+
+###
+
+Its path is not steady, with a cost of 0.0017 at step 25 and 0.93 at step 50, because it overshoots the minimum and swings back. With exact gradients on a convex cost, Nesterov's method provably converges faster than plain gradient descent, but the chapter notes that with stochastic gradients this advantage disappears.
+
+### Exercise 5
+
+In your own words, what is momentum?
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-5
+#| echo: false
+learnr2::question(
+  "In your own words, what is momentum?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Momentum is a way of running gradient descent in which each step follows a velocity, a decaying sum of recent gradients, rather than the current gradient alone. Gradients that keep pointing the same way build up speed, and gradients that flip back and forth cancel out.
+
+###
+
+Momentum adds a second setting, α, to the learning rate. Common values are 0.5, 0.9, and 0.99, and α is sometimes started small and raised as training goes on.
+
+### Exercise 6
+
+Change the function to add AdaGrad, which divides each coordinate's step by the square root of that coordinate's summed squared gradients. Run it at learning rate 1, and show the first three points and the cost at the same steps. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-6
+#| echo: false
+learnr2::question(
+  "Change the function to add AdaGrad, which divides each coordinate's step by the square root of that coordinate's summed squared gradients. Run it at learning rate 1, and show the first three points and the cost at the same steps. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-6-answer
+#| echo: true
+H = np.array([[50.5, 49.5], [49.5, 50.5]])
+start = np.array([-20.0, 15.0])
+
+def cost(path, H):
+    return 0.5 * np.sum((path @ H) * path, axis=-1)
+
+def optimize(method, lr, H, start, steps=100):
+    theta = start.copy()
+    v, r, s = np.zeros(2), np.zeros(2), np.zeros(2)
+    path = [theta]
+    for t in range(1, steps + 1):
+        g = H @ theta
+        if method == "gradient descent":
+            theta = theta - lr * g
+        elif method == "momentum":
+            v = 0.9 * v - lr * g
+            theta = theta + v
+        elif method == "Nesterov":
+            v = 0.9 * v - lr * (H @ (theta + 0.9 * v))
+            theta = theta + v
+        elif method == "AdaGrad":
+            r = r + g * g
+            theta = theta - lr * g / (1e-7 + np.sqrt(r))
+        path.append(theta)
+    return np.array(path)
+
+path = optimize("AdaGrad", 1, H, start)
+print(path[:3].round(2))
+pd.Series(cost(path, H), name="cost").iloc[[0, 10, 25, 50, 100]].round(4)
+```
+
+###
+
+AdaGrad's first step moves each coordinate by exactly 1, the learning rate, whatever the size of its gradient, here from (-20, 15) to (-19, 16). Both coordinates' gradients have the same sign, so that step runs across the canyon in the steep direction, not along its floor.
+
+###
+
+Because the sums only grow, AdaGrad's steps only shrink, and after 100 steps the cost is still 173.2171. The chapter warns that in deep networks this steady shrinking can cut the learning rate too far, too early.
+
+### Exercise 7
+
+Change the function to add RMSProp, which replaces AdaGrad's sum with a moving average that decays by a factor of 0.9 each step. Run it at learning rate 1 and show the same output. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-7
+#| echo: false
+learnr2::question(
+  "Change the function to add RMSProp, which replaces AdaGrad's sum with a moving average that decays by a factor of 0.9 each step. Run it at learning rate 1 and show the same output. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-7-answer
+#| echo: true
+H = np.array([[50.5, 49.5], [49.5, 50.5]])
+start = np.array([-20.0, 15.0])
+
+def cost(path, H):
+    return 0.5 * np.sum((path @ H) * path, axis=-1)
+
+def optimize(method, lr, H, start, steps=100):
+    theta = start.copy()
+    v, r, s = np.zeros(2), np.zeros(2), np.zeros(2)
+    path = [theta]
+    for t in range(1, steps + 1):
+        g = H @ theta
+        if method == "gradient descent":
+            theta = theta - lr * g
+        elif method == "momentum":
+            v = 0.9 * v - lr * g
+            theta = theta + v
+        elif method == "Nesterov":
+            v = 0.9 * v - lr * (H @ (theta + 0.9 * v))
+            theta = theta + v
+        elif method == "AdaGrad":
+            r = r + g * g
+            theta = theta - lr * g / (1e-7 + np.sqrt(r))
+        elif method == "RMSProp":
+            r = 0.9 * r + 0.1 * g * g
+            theta = theta - lr * g / np.sqrt(1e-6 + r)
+        path.append(theta)
+    return np.array(path)
+
+path = optimize("RMSProp", 1, H, start)
+print(path[:3].round(2))
+pd.Series(cost(path, H), name="cost").iloc[[0, 10, 25, 50, 100]].round(4)
+```
+
+###
+
+A moving average forgets old gradients, so RMSProp's steps can grow again after a stretch of steep gradients has passed. It reaches 30.3489 in 100 steps, against AdaGrad's 173.2171.
+
+###
+
+RMSProp's first step is 3.16 in each coordinate, not 1, because its average starts at 0 and holds only a tenth of the first squared gradient. Dividing by the square root of that tenth inflates the step by √10.
+
+### Exercise 8
+
+Change the function to add Adam, with decay rates 0.9 and 0.999 for its two moving averages, each corrected for starting at zero. Run it at learning rate 1 and show the same output. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-8
+#| echo: false
+learnr2::question(
+  "Change the function to add Adam, with decay rates 0.9 and 0.999 for its two moving averages, each corrected for starting at zero. Run it at learning rate 1 and show the same output. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-8-answer
+#| echo: true
+H = np.array([[50.5, 49.5], [49.5, 50.5]])
+start = np.array([-20.0, 15.0])
+
+def cost(path, H):
+    return 0.5 * np.sum((path @ H) * path, axis=-1)
+
+def optimize(method, lr, H, start, steps=100):
+    theta = start.copy()
+    v, r, s = np.zeros(2), np.zeros(2), np.zeros(2)
+    path = [theta]
+    for t in range(1, steps + 1):
+        g = H @ theta
+        if method == "gradient descent":
+            theta = theta - lr * g
+        elif method == "momentum":
+            v = 0.9 * v - lr * g
+            theta = theta + v
+        elif method == "Nesterov":
+            v = 0.9 * v - lr * (H @ (theta + 0.9 * v))
+            theta = theta + v
+        elif method == "AdaGrad":
+            r = r + g * g
+            theta = theta - lr * g / (1e-7 + np.sqrt(r))
+        elif method == "RMSProp":
+            r = 0.9 * r + 0.1 * g * g
+            theta = theta - lr * g / np.sqrt(1e-6 + r)
+        elif method == "Adam":
+            s = 0.9 * s + 0.1 * g
+            r = 0.999 * r + 0.001 * g * g
+            theta = theta - lr * (s / (1 - 0.9 ** t)) / (np.sqrt(r / (1 - 0.999 ** t)) + 1e-8)
+        path.append(theta)
+    return np.array(path)
+
+path = optimize("Adam", 1, H, start)
+print(path[:3].round(2))
+pd.Series(cost(path, H), name="cost").iloc[[0, 10, 25, 50, 100]].round(4)
+```
+
+###
+
+Adam keeps a moving average of the gradients, which acts as momentum, and a moving average of their squares, as RMSProp does. Its correction for starting both averages at 0 makes the first step exactly 1 in each coordinate, where RMSProp's was 3.16.
+
+###
+
+The suggested default learning rate for Adam is 0.001, sized for networks whose weights are small numbers. Here the start is 25 units from the minimum, so a rate that small would barely move, and a learning rate always has to fit the scale of the problem.
+
+### Exercise 9
+
+Start a new chunk that, for each of the six methods, tries learning rates 0.001, 0.002, 0.005, and so on up to 50, and keeps the rate with the lowest cost after 100 steps. Show each method's best rate and cost. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-9
+#| echo: false
+learnr2::question(
+  "Start a new chunk that, for each of the six methods, tries learning rates 0.001, 0.002, 0.005, and so on up to 50, and keeps the rate with the lowest cost after 100 steps. Show each method's best rate and cost. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-9-answer
+#| echo: true
+methods = ["gradient descent", "momentum", "Nesterov", "AdaGrad", "RMSProp", "Adam"]
+rates = np.array([0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50])
+
+def tune(method, H, start):
+    with np.errstate(all="ignore"):
+        final = np.array([cost(optimize(method, lr, H, start), H)[-1] for lr in rates])
+    final = np.where(np.isfinite(final), final, np.inf)
+    return rates[np.argmin(final)], final.min()
+
+tuned = pd.DataFrame([tune(method, H, start) for method in methods],
+                     index=methods, columns=["best_lr", "final_cost"])
+tuned.round(6)
+```
+
+###
+
+Tuned fairly, plain momentum, Nesterov momentum, and Adam, the three methods that carry momentum, all finish below 0.01, while the other three stay above 8. AdaGrad, built for costs that curve unevenly, ends at 22.339267, only about half the cost of plain gradient descent.
+
+###
+
+Plain gradient descent's best rate on this grid is 0.01, with a cost of 41.031275, worse than the 6.6051 of the hand-picked 0.019. The next grid value, 0.02, is exactly 2 over 100, where the steep direction stops shrinking, so the grid jumps from too slow to useless.
+
+### Exercise 10
+
+Change the code to also tune each method on the same canyon turned to lie along the axes, with the eigenvalues of H on its diagonal and the start rotated to match. Show both sets of results side by side. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-10
+#| echo: false
+learnr2::question(
+  "Change the code to also tune each method on the same canyon turned to lie along the axes, with the eigenvalues of H on its diagonal and the start rotated to match. Show both sets of results side by side. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-10-answer
+#| echo: true
+methods = ["gradient descent", "momentum", "Nesterov", "AdaGrad", "RMSProp", "Adam"]
+rates = np.array([0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50])
+
+def tune(method, H, start):
+    with np.errstate(all="ignore"):
+        final = np.array([cost(optimize(method, lr, H, start), H)[-1] for lr in rates])
+    final = np.where(np.isfinite(final), final, np.inf)
+    return rates[np.argmin(final)], final.min()
+
+values, Q = np.linalg.eigh(H)
+H_aligned = np.diag(values)
+start_aligned = Q.T @ start
+print(H_aligned, start_aligned.round(2))
+tuned = pd.DataFrame([tune(method, H, start) + tune(method, H_aligned, start_aligned) for method in methods],
+                     index=methods, columns=["best_lr", "final_cost", "best_lr_aligned", "final_cost_aligned"])
+tuned.round(6)
+```
+
+###
+
+Turning the canyon changes nothing for gradient descent and the two kinds of momentum, which treat every direction alike. AdaGrad goes from 22.339267 to exact, with a cost of 0 to six decimals, because scaling each coordinate separately is the right correction when the canyon's walls line up with the coordinates.
+
+###
+
+RMSProp improves less, from 8.868401 to 4.479567, and Adam ends higher, at 0.012951, so scaling each coordinate is no cure in general. The chapter makes the same point, that these methods pay off when the sensitive directions roughly match the individual parameters.
+
+### Exercise 11
+
+Start a new chunk that plots each method's path at its best rate on the turned canyon, in a grid of six small panels. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-11
+#| echo: false
+learnr2::question(
+  "Start a new chunk that plots each method's path at its best rate on the turned canyon, in a grid of six small panels. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-11-answer
+#| echo: true
+#| fig-alt: "Six small line plots of the paths taken by gradient descent, momentum, Nesterov momentum, AdaGrad, RMSProp, and Adam from the point (-20, 15) on a diagonal quadratic canyon, showing some paths stopping partway along the diagonal and others reaching near the origin."
+fig, axes = plt.subplots(2, 3, sharex=True, sharey=True)
+for ax, method in zip(axes.flat, tuned.index):
+    path = optimize(method, tuned.loc[method, "best_lr"], H, start)
+    ax.plot(path[:, 0], path[:, 1], marker=".")
+    ax.set_title(method)
+plt.show()
+```
+
+###
+
+Every path runs along the same diagonal, the canyon's floor, but they stop at different places. Momentum's path zigzags widely across the canyon on its way down, while Nesterov's runs almost straight.
+
+### Exercise 12
+
+Finish the plot. Add gray contours of the cost, a star at the minimum, and each method's final cost in its panel title. Add a title, a subtitle stating the main finding, axis labels, a caption, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add gray contours of the cost, a star at the minimum, and each method's final cost in its panel title. Add a title, a subtitle stating the main finding, axis labels, a caption, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: momentum-and-adaptive-learning-rates-12-answer
+#| echo: true
+#| fig-alt: "Finished grid of six panels showing the 100-step paths of six optimizers over gray contours of a narrow diagonal quadratic canyon, with a star at the minimum; momentum, Nesterov momentum, and Adam reach the star, while gradient descent, AdaGrad, and RMSProp stop short along the canyon floor."
+grid = np.linspace(-25, 25, 201)
+A, B = np.meshgrid(grid, grid)
+surface = 0.5 * (H[0, 0] * A**2 + 2 * H[0, 1] * A * B + H[1, 1] * B**2)
+
+fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.5), sharex=True, sharey=True)
+for ax, method in zip(axes.flat, tuned.index):
+    path = optimize(method, tuned.loc[method, "best_lr"], H, start)
+    ax.contour(A, B, surface, levels=[1, 10, 50, 200, 800, 3200], colors="#cccccc", linewidths=0.8)
+    ax.plot(path[:, 0], path[:, 1], color="#1f77b4", linewidth=1, marker=".", markersize=3)
+    ax.plot(0, 0, marker="*", color="black", markersize=9)
+    ax.set_title(f"{method}, cost {cost(path, H)[-1]:.2g}", fontsize=9)
+    ax.spines[["top", "right"]].set_visible(False)
+fig.suptitle("Paths of Six Optimizers Down a Narrow Quadratic Canyon", fontsize=13, fontweight="bold", y=0.98)
+fig.text(0.5, 0.905, "Only the methods that carry momentum reach the minimum, even with tuned learning rates", ha="center", fontsize=10, color="#444444")
+fig.supxlabel("First parameter", fontsize=10, y=0.07)
+fig.supylabel("Second parameter", fontsize=10)
+fig.text(0.01, 0.01, "Source: made-up quadratic with curvatures 1 and 100; 100 steps from (-20, 15) at each method's best rate", fontsize=8.5, color="#555555")
+fig.subplots_adjust(left=0.1, right=0.98, top=0.83, bottom=0.17, hspace=0.45, wspace=0.15)
+plt.show()
+```
+
+###
+
+Newton's method would finish this canyon in one step, by multiplying the gradient by the inverse of H. A network with millions of weights has an H with trillions of entries, which is why the chapter's second-order methods, conjugate gradients and L-BFGS, try to capture part of Newton's benefit without ever building H.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: momentum-and-adaptive-learning-rates-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the paths of six optimizers over 100 steps down a long, narrow quadratic canyon, each at its best learning rate. Momentum, Nesterov momentum, and Adam reach the minimum, while gradient descent, AdaGrad, and RMSProp creep along the canyon floor and stop short of it.
+
+###
+
+Several of the chapter's other strategies change the problem instead of the optimizer. Batch normalization rescales each layer's outputs to mean 0 and standard deviation 1 within every minibatch, and careful initialization picks starting weights at a scale that keeps signals from fading or exploding as they pass through the layers.
+
+## Summary
+
+This tutorial covered [Chapter 8: Optimization for Training Deep Models](https://www.deeplearningbook.org/contents/optimization.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, and **scikit-learn** to estimate gradients from minibatches, trained a breast tumor classifier by batch and stochastic gradient descent, and compared momentum and adaptive learning rates on a made-up quadratic canyon.
+
+For pictures of these optimizers in motion, see Gabriel Goh's ["Why Momentum Really Works"](https://distill.pub/2017/momentum/), an interactive essay in *Distill*. For one page on every method in this tutorial and several more, see Sebastian Ruder's ["An overview of gradient descent optimization algorithms"](https://www.ruder.io/optimizing-gradient-descent/).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `optimization` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your optimization repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/optimization/blob/main/work.qmd
+```
+
+###
+
+Averaging the points an optimizer visits can land nearer the minimum than any one of them, since a path that keeps swinging from one wall of a valley to the other averages out near its floor. The chapter calls this Polyak averaging, and for nonconvex costs it recommends a decaying average that forgets the distant past.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/optimization/work.html
+```
+
+###
+
+Optimization decides how a network's weights are found, and the chapters ahead decide what kind of network to build. Chapter 9 turns to convolutional networks, which share one small set of weights across every position in an image.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "optimization")
+```

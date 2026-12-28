@@ -1,0 +1,1171 @@
+---
+title: "Regularization for Deep Learning"
+subtitle: "L2 and L1 penalties on a diabetes regression, then early stopping, dropout, and shifted copies of handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 7
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from sklearn.datasets import load_diabetes, load_digits
+from sklearn.linear_model import Lasso
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 7: Regularization for Deep Learning](https://www.deeplearningbook.org/contents/regularization.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, **[Matplotlib](https://matplotlib.org/stable/)**, **[scikit-learn](https://scikit-learn.org/stable/)**, and **[PyTorch](https://docs.pytorch.org/docs/stable/)** to shrink regression weights with L2 and L1 penalties, stop training at the right moment, train a network with dropout, and enlarge a training set with shifted copies of its images. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `regularization`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Regularization for Deep Learning"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named regularization. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Regularization for Deep Learning\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+*Regularization* is any change to a learning algorithm that aims to lower its error on new data, even if its error on the training data rises. The chapter argues that the best deep model is usually a large one that has been regularized well, not a small one sized exactly to the problem.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports `numpy as np`, `pandas as pd`, `matplotlib.pyplot as plt`, `torch`, `load_diabetes` and `load_digits` from `sklearn.datasets`, and `Lasso` from `sklearn.linear_model`. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports numpy as np, pandas as pd, matplotlib.pyplot as plt, torch, load_diabetes and load_digits from sklearn.datasets, and Lasso from sklearn.linear_model. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from sklearn.datasets import load_diabetes, load_digits
+from sklearn.linear_model import Lasso
+```
+
+###
+
+Regularization works by trading a little more bias for a lot less variance. A good regularizer makes that trade profitably, which is a question the validation set answers, not the training set.
+
+## Parameter norm penalties
+
+A parameter norm penalty adds a measure of the weights' size to the cost, so that training prefers small weights unless large ones pay for themselves. This section fits a linear regression with and without an L2 or an L1 penalty, and finds which weights each penalty shrinks.
+
+### Exercise 1
+
+Start a new chunk that loads the diabetes data that come with **scikit-learn**, as a data frame of features `X` and a target `y`. Show the size of `X` and its first three rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the diabetes data that come with scikit-learn, as a data frame of features X and a target y. Show the size of X and its first three rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-1-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+print(X.shape)
+X.head(3).round(3)
+```
+
+###
+
+The [scikit-learn documentation](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) describes 442 patients with ten baseline measurements: age, sex, body mass index, average blood pressure, and six blood serum readings, `s1` to `s6`. The target is "a quantitative measure of disease progression one year after baseline."
+
+### Exercise 2
+
+Change the code to show the mean, the standard deviation, and the sum of squares of each feature, and the mean and standard deviation of `y`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the mean, the standard deviation, and the sum of squares of each feature, and the mean and standard deviation of y. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-2-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+print(round(y.mean(), 2), round(y.std(), 2))
+pd.DataFrame({"mean": X.mean().round(6) + 0.0, "sd": X.std().round(4), "sum_of_squares": (X ** 2).sum().round(4)})
+```
+
+###
+
+No body mass index is 0.06, so these are not the original units: every feature has been centered to mean 0 and scaled so that its squares sum to 1. The scaling puts all ten weights on one footing, which matters because a norm penalty treats every weight alike.
+
+### Exercise 3
+
+Change the code to fit a linear regression of `y` on all ten features by ordinary least squares, with an intercept. Show the ten weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit a linear regression of y on all ten features by ordinary least squares, with an intercept. Show the ten weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-3-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+w_ols = np.linalg.solve(X.T @ X, X.T @ (y - y.mean()))
+pd.Series(w_ols, index=X.columns).round(1)
+```
+
+###
+
+Because the features are centered, the intercept is just the mean of `y`, 152.13, and the weights solve the normal equations Xᵀ X w = Xᵀ y. Two serum weights stand out, -792.2 for `s1` and 476.7 for `s2`, large and of opposite sign.
+
+### Exercise 4
+
+Change the code to show the correlation of `s1` with each of the other nine features. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation of s1 with each of the other nine features. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-4-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X = diabetes.data
+X.corr()["s1"].drop("s1").round(2)
+```
+
+###
+
+The documentation names `s1` as total serum cholesterol and `s2` as low-density lipoproteins, and the two have a correlation of 0.90. The data barely tell them apart, so least squares can balance a large positive weight on one against a large negative weight on the other at almost no cost in fit.
+
+### Exercise 5
+
+Change the code to find the eigenvalues of Xᵀ X, from smallest to largest, and the eigenvector that goes with the smallest one. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-5
+#| echo: false
+learnr2::question(
+  "Change the code to find the eigenvalues of Xᵀ X, from smallest to largest, and the eigenvector that goes with the smallest one. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-5-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X = diabetes.data
+eigenvalues, Q = np.linalg.eigh(X.T @ X)
+print(eigenvalues.round(4))
+pd.Series(Q[:, 0], index=X.columns).round(2) + 0.0
+```
+
+###
+
+For squared error, Xᵀ X is proportional to the *Hessian* of the cost, so each eigenvalue measures how steeply the cost rises along its eigenvector. The smallest eigenvalue, 0.0086, belongs to a direction made mostly of `s1` against `s2`, a direction in which the cost is nearly flat.
+
+### Exercise 6
+
+Change the code to refit the regression with an L2 penalty, α times the squared length of the weights, with α = 0.1 and no penalty on the intercept. Show the least-squares and penalized weights side by side. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-6
+#| echo: false
+learnr2::question(
+  "Change the code to refit the regression with an L2 penalty, α times the squared length of the weights, with α = 0.1 and no penalty on the intercept. Show the least-squares and penalized weights side by side. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-6-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+w_ols = np.linalg.solve(X.T @ X, X.T @ (y - y.mean()))
+w_l2 = np.linalg.solve(X.T @ X + 0.1 * np.eye(10), X.T @ (y - y.mean()))
+pd.DataFrame({"least_squares": w_ols, "l2_penalty": w_l2}, index=X.columns).round(1)
+```
+
+###
+
+The L2 penalty, called *weight decay* in deep learning and ridge regression in statistics, adds α to the diagonal of Xᵀ X before solving. It pulls `s1` from -792.2 to -83.5 and `s2` from 476.7 to -70.8, while `bmi` and `bp` barely move.
+
+### Exercise 7
+
+Change the code to show, for each eigenvector of Xᵀ X, the factor λ / (λ + α) by which the penalty with α = 0.1 shrinks the weights along that direction, where λ is the eigenvalue. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-7
+#| echo: false
+learnr2::question(
+  "Change the code to show, for each eigenvector of Xᵀ X, the factor λ / (λ + α) by which the penalty with α = 0.1 shrinks the weights along that direction, where λ is the eigenvalue. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-7-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X = diabetes.data
+eigenvalues = np.linalg.eigvalsh(X.T @ X)
+pd.DataFrame({"eigenvalue": eigenvalues.round(4), "shrink_factor": (eigenvalues / (eigenvalues + 0.1)).round(3)})
+```
+
+###
+
+The chapter shows that weight decay rescales the least-squares weights along each eigenvector of the Hessian by λ / (λ + α), here keeping 97.6% along the steepest direction and only 7.9% along the flattest. Directions that matter to the fit survive, and directions the data cannot pin down, like `s1` against `s2`, decay away.
+
+### Exercise 8
+
+Change the code to fit the regression with an L1 penalty instead, the sum of the absolute weights, at strength 0.5 on **scikit-learn**'s scale. Show the ten weights and how many are exactly zero. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-8
+#| echo: false
+learnr2::question(
+  "Change the code to fit the regression with an L1 penalty instead, the sum of the absolute weights, at strength 0.5 on scikit-learn's scale. Show the ten weights and how many are exactly zero. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-8-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+w_l1 = pd.Series(Lasso(alpha=0.5).fit(X, y).coef_, index=X.columns)
+print((w_l1 == 0).sum())
+w_l1.round(1) + 0.0
+```
+
+###
+
+Six of the ten weights are exactly 0, leaving `bmi`, `bp`, `s3`, and `s5`, which an L2 penalty never does, since it only multiplies each direction by a factor above 0. An L1 penalty yields a *sparse* solution, which is why the LASSO uses it to choose features.
+
+### Exercise 9
+
+Change the code to fit the L1-penalized regression at strengths 0.01, 0.1, 0.5, 1, 2, and 5. For each, show how many weights are nonzero and which features they belong to. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-9
+#| echo: false
+learnr2::question(
+  "Change the code to fit the L1-penalized regression at strengths 0.01, 0.1, 0.5, 1, 2, and 5. For each, show how many weights are nonzero and which features they belong to. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-9-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+rows = []
+for alpha in [0.01, 0.1, 0.5, 1, 2, 5]:
+    coefficients = Lasso(alpha=alpha).fit(X, y).coef_
+    rows.append({"alpha": alpha, "nonzero": int(np.sum(coefficients != 0)),
+                 "features": ", ".join(X.columns[coefficients != 0])})
+pd.DataFrame(rows)
+```
+
+###
+
+The features drop out one group at a time as the penalty grows, and `bmi` and `s5` are the last two left at strength 2, before every weight is 0 at strength 5. The documentation describes `s5` as "possibly log of serum triglycerides level," so body mass and triglycerides carry the most information about how the disease progresses.
+
+### Exercise 10
+
+Change the code to compute the L1-penalized weights at 60 strengths spaced evenly on a log scale from 0.001 to 10, and plot each feature's weight against the strength, with the strength on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: parameter-norm-penalties-10
+#| echo: false
+learnr2::question(
+  "Change the code to compute the L1-penalized weights at 60 strengths spaced evenly on a log scale from 0.001 to 10, and plot each feature's weight against the strength, with the strength on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-10-answer
+#| echo: true
+#| fig-alt: "Line plot of the ten L1-penalized regression weights against penalty strength from 0.001 to 10 on a log scale, one colored line per feature, with every weight shrinking to exactly zero by a strength of about 2 and the large s1 and s2 weights shrinking fastest at weak penalties."
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+alphas = np.logspace(-3, 1, 60)
+path = pd.DataFrame([Lasso(alpha=alpha).fit(X, y).coef_ for alpha in alphas], index=alphas, columns=X.columns)
+
+fig, ax = plt.subplots()
+for feature in path.columns:
+    ax.plot(path.index, path[feature], label=feature)
+ax.set_xscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+The two serum weights that least squares made huge, `s1` and `s2`, collapse toward 0 at the weakest penalties, while `bmi` and `s5` keep most of their size until the strength passes about 0.5. Each line is flat at exactly 0 once its feature drops out, not merely close to it.
+
+### Exercise 11
+
+Finish the plot. Label the four longest-lasting features at the left of their lines, and draw the rest in gray. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: parameter-norm-penalties-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Label the four longest-lasting features at the left of their lines, and draw the rest in gray. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: parameter-norm-penalties-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot of the ten L1-penalized weights of a diabetes regression against penalty strength on a log scale, showing weights reaching exactly zero one after another, with bmi, s5, bp, and s3 labeled and bmi and s5 the last two left before every weight reaches zero near a strength of 2."
+diabetes = load_diabetes(as_frame=True)
+X, y = diabetes.data, diabetes.target
+alphas = np.logspace(-3, 1, 60)
+path = pd.DataFrame([Lasso(alpha=alpha).fit(X, y).coef_ for alpha in alphas], index=alphas, columns=X.columns)
+last_four = ["bmi", "s5", "bp", "s3"]
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for feature in path.columns:
+    if feature in last_four:
+        line, = ax.plot(path.index, path[feature], linewidth=2)
+        ax.text(0.00085, path[feature].iloc[0], feature, ha="right", va="center", fontsize=9, color=line.get_color())
+    else:
+        ax.plot(path.index, path[feature], color="#bbbbbb", linewidth=1)
+ax.set_xscale("log")
+ax.set_xlim(0.0005, 10)
+fig.suptitle("Weights of an L1-Penalized Diabetes Regression by Penalty Strength", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("As the penalty grows, weights reach exactly zero one by one, and bmi and s5 are the last two left", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Strength of the L1 penalty (log scale)")
+ax.set_ylabel("Weight")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: scikit-learn diabetes data, 442 patients, ten scaled features", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+The L1 penalty matches a Laplace prior on the weights, sharply peaked at 0, just as the L2 penalty matches a Gaussian prior. That sharp peak is what lets a weight sit at exactly 0 instead of merely shrinking.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: parameter-norm-penalties-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the ten weights of a diabetes regression as the L1 penalty grows from 0.001 to 10. The weights reach exactly zero one after another, and body mass index and `s5` are the last two left before every weight is zero near a strength of 2.
+
+###
+
+The penalty chose which features to keep without being told which ones mattered, a form of feature selection. The chapter notes the same idea applied to a network's hidden units instead of its weights, an L1 penalty on activations, which makes the representation sparse.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add L2 and L1 penalties
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: parameter-norm-penalties-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message below, and push to GitHub: Add L2 and L1 penalties In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+regularization $ git log --oneline -3
+8d41c2e Add L2 and L1 penalties
+2b7f9a3 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+A penalty can also be read as a constraint: weight decay keeps the weights inside a ball, and a larger α makes the ball smaller. Some practitioners enforce such a limit directly, by pulling the weights back inside it after each step, which avoids trapping a network with weights stuck near zero.
+
+## Early stopping, dropout and augmentation
+
+A network with enough units can memorize its training images, and its error on new images then stops falling. This section watches that happen to a network trained on handwritten digits, then tries three remedies: stopping early, dropping units at random, and training on shifted copies of the images.
+
+### Exercise 1
+
+Start a new chunk that loads the **scikit-learn** digits as tensors, with the pixels divided by 16. Shuffle the 1,797 images with seed 1, keep the first 1,297 for training and the last 500 for validation, and show both sizes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the scikit-learn digits as tensors, with the pixels divided by 16. Shuffle the 1,797 images with seed 1, keep the first 1,297 for training and the last 500 for validation, and show both sizes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-1-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+print(X[train].shape, X[valid].shape)
+```
+
+###
+
+These 1,797 images of 8 by 8 pixels are a small stand-in for the book's MNIST digits, 70,000 images of 28 by 28 pixels. The split is the same one the Deep Feedforward Networks tutorial used, so the validation images are again 500 digits the network never trains on.
+
+### Exercise 2
+
+Change the code to train a network with 128 ReLU hidden units by full-batch gradient descent on the cross-entropy, with seed 1, learning rate 1, and 1,000 steps. Every 10 steps, record the training and validation loss. Show every 100th step. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-2
+#| echo: false
+learnr2::question(
+  "Change the code to train a network with 128 ReLU hidden units by full-batch gradient descent on the cross-entropy, with seed 1, learning rate 1, and 1,000 steps. Every 10 steps, record the training and validation loss. Show every 100th step. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-2-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+torch.manual_seed(1)
+net = torch.nn.Sequential(torch.nn.Linear(64, 128), torch.nn.ReLU(), torch.nn.Linear(128, 10))
+optimizer = torch.optim.SGD(net.parameters(), lr=1.0)
+history = []
+for step in range(1, 1001):
+    optimizer.zero_grad()
+    loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+    loss.backward()
+    optimizer.step()
+    if step % 10 == 0:
+        with torch.no_grad():
+            history.append({"step": step, "training_loss": loss.item(),
+                            "validation_loss": torch.nn.functional.cross_entropy(net(X[valid]), y[valid]).item()})
+history = pd.DataFrame(history)
+history.iloc[9::10].round(3)
+```
+
+###
+
+The training loss falls without stopping, from 0.089 at step 100 to 0.006 at step 1,000, but the validation loss bottoms out near 0.125 around step 400 and then creeps back up. The network is learning details of its 1,297 training images that do not carry over to new ones.
+
+### Exercise 3
+
+Change the code to find the step with the lowest validation loss, and the step at which early stopping would halt after 10 checks in a row without a new best. Show both steps and the best loss. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-3
+#| echo: false
+learnr2::question(
+  "Change the code to find the step with the lowest validation loss, and the step at which early stopping would halt after 10 checks in a row without a new best. Show both steps and the best loss. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-3-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+torch.manual_seed(1)
+net = torch.nn.Sequential(torch.nn.Linear(64, 128), torch.nn.ReLU(), torch.nn.Linear(128, 10))
+optimizer = torch.optim.SGD(net.parameters(), lr=1.0)
+history = []
+for step in range(1, 1001):
+    optimizer.zero_grad()
+    loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+    loss.backward()
+    optimizer.step()
+    if step % 10 == 0:
+        with torch.no_grad():
+            history.append({"step": step, "training_loss": loss.item(),
+                            "validation_loss": torch.nn.functional.cross_entropy(net(X[valid]), y[valid]).item()})
+history = pd.DataFrame(history)
+
+best, waited = np.inf, 0
+for row in history.itertuples():
+    if row.validation_loss < best:
+        best, best_step, waited = row.validation_loss, row.step, 0
+    else:
+        waited += 1
+        if waited == 10:
+            break
+print(best_step, round(best, 3), row.step)
+```
+
+###
+
+The validation loss is lowest at step 410, about 0.125, and with a patience of 10 checks training would stop at step 510 and return the weights saved at step 410. This is *early stopping*, probably the most common regularizer in deep learning, and it treats the number of training steps as a hyperparameter chosen by the validation set.
+
+### Exercise 4
+
+Change the code to train the network with and without dropout, which sets each hidden unit to 0 with probability 0.5 on every step. For each, show the best step, best and final validation loss, and final training loss. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-4
+#| echo: false
+learnr2::question(
+  "Change the code to train the network with and without dropout, which sets each hidden unit to 0 with probability 0.5 on every step. For each, show the best step, best and final validation loss, and final training loss. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-4-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+def fit(dropout):
+    torch.manual_seed(1)
+    net = torch.nn.Sequential(torch.nn.Linear(64, 128), torch.nn.ReLU(), torch.nn.Dropout(dropout), torch.nn.Linear(128, 10))
+    optimizer = torch.optim.SGD(net.parameters(), lr=1.0)
+    history = []
+    for step in range(1, 1001):
+        net.train()
+        optimizer.zero_grad()
+        loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+        loss.backward()
+        optimizer.step()
+        if step % 10 == 0:
+            net.eval()
+            with torch.no_grad():
+                history.append({"step": step, "training_loss": loss.item(),
+                                "validation_loss": torch.nn.functional.cross_entropy(net(X[valid]), y[valid]).item()})
+    return net, pd.DataFrame(history).set_index("step")
+
+rows = []
+for name, dropout in [("no dropout", 0.0), ("dropout 0.5", 0.5)]:
+    history = fit(dropout)[1]
+    rows.append({"network": name, "best_step": history["validation_loss"].idxmin(),
+                 "best_validation": history["validation_loss"].min(),
+                 "final_validation": history["validation_loss"].iloc[-1],
+                 "final_training": history["training_loss"].iloc[-1]})
+pd.DataFrame(rows).set_index("network").round(3)
+```
+
+###
+
+With dropout, the best validation loss falls from about 0.125 to about 0.096, and the training loss stays higher, because the network can no longer rely on any one unit. *Dropout* trains a different subnetwork on every step by removing units at random, and all those subnetworks share one set of weights.
+
+### Exercise 5
+
+Change the code to predict the validation digits with the dropout network in two ways: once with every unit kept, and once by averaging the predicted probabilities over 20 random dropout masks. Show the validation loss and accuracy of each. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-5
+#| echo: false
+learnr2::question(
+  "Change the code to predict the validation digits with the dropout network in two ways: once with every unit kept, and once by averaging the predicted probabilities over 20 random dropout masks. Show the validation loss and accuracy of each. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-5-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+def fit(dropout):
+    torch.manual_seed(1)
+    net = torch.nn.Sequential(torch.nn.Linear(64, 128), torch.nn.ReLU(), torch.nn.Dropout(dropout), torch.nn.Linear(128, 10))
+    optimizer = torch.optim.SGD(net.parameters(), lr=1.0)
+    history = []
+    for step in range(1, 1001):
+        net.train()
+        optimizer.zero_grad()
+        loss = torch.nn.functional.cross_entropy(net(X[train]), y[train])
+        loss.backward()
+        optimizer.step()
+        if step % 10 == 0:
+            net.eval()
+            with torch.no_grad():
+                history.append({"step": step, "training_loss": loss.item(),
+                                "validation_loss": torch.nn.functional.cross_entropy(net(X[valid]), y[valid]).item()})
+    return net, pd.DataFrame(history).set_index("step")
+
+net = fit(0.5)[0]
+with torch.no_grad():
+    net.eval()
+    kept = torch.softmax(net(X[valid]), axis=1)
+    net.train()
+    averaged = torch.stack([torch.softmax(net(X[valid]), axis=1) for mask in range(20)]).mean(axis=0)
+pd.DataFrame({
+    name: {"validation_loss": -torch.log(p[torch.arange(len(valid)), y[valid]]).mean().item(),
+           "accuracy": (p.argmax(axis=1) == y[valid]).float().mean().item()}
+    for name, p in [("all units kept", kept), ("20 masks averaged", averaged)]
+}).T.round(3)
+```
+
+###
+
+Keeping every unit gives almost exactly what averaging 20 random masks gives, about 0.10 loss and 98% accuracy, in one pass instead of 20. **PyTorch** doubles the kept units during training so that the full network needs no change at prediction time, a version of what the chapter calls the *weight scaling inference rule*.
+
+### Exercise 6
+
+In your own words, what is dropout?
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is dropout?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Dropout is a way of regularizing a network by setting each hidden unit to 0 at random on every training step, so that each step trains a different smaller network. All those networks share weights, and at prediction time the full network, with its units scaled to match, stands in for the average of all of them.
+
+###
+
+Dropout is cheap, costing one random number per unit per step, and it works with almost any network trained by gradient descent. Its cost shows up elsewhere: a network trained with dropout usually needs more units and more steps to reach its best validation error.
+
+### Exercise 7
+
+Change the code to stack the training images with copies moved one pixel up, down, left, and right, as `shifted`, filling the empty edge with 0. Show its shape and the share of images that lose ink in each shift. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-7
+#| echo: false
+learnr2::question(
+  "Change the code to stack the training images with copies moved one pixel up, down, left, and right, as shifted, filling the empty edge with 0. Show its shape and the share of images that lose ink in each shift. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-7-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+padded = torch.nn.functional.pad(X[train].reshape(-1, 8, 8), (1, 1, 1, 1))
+moves = {"none": (0, 0), "up": (1, 0), "down": (-1, 0), "left": (0, 1), "right": (0, -1)}
+shifted = torch.stack([padded[:, 1 + dy:9 + dy, 1 + dx:9 + dx] for dy, dx in moves.values()]).reshape(5, -1, 64)
+lost_ink = (shifted.sum(axis=2) < X[train].sum(axis=1) - 1e-6).float().mean(axis=1)
+print(shifted.shape)
+pd.Series(lost_ink.numpy(), index=list(moves)).round(3)
+```
+
+###
+
+Every image loses ink when moved up or down, because the digits were scaled to fill the full height of the grid, while only 0.9% lose ink moving left and 12% moving right. Small shifts make sense for digits, but flips and half turns do not, since they turn a 6 into a 9.
+
+### Exercise 8
+
+Change the code to train the network without dropout on shifted copies: on every step, give each training image one of its five versions at random. Show the best step and the best and final validation loss. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-8
+#| echo: false
+learnr2::question(
+  "Change the code to train the network without dropout on shifted copies: on every step, give each training image one of its five versions at random. Show the best step and the best and final validation loss. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-8-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+padded = torch.nn.functional.pad(X[train].reshape(-1, 8, 8), (1, 1, 1, 1))
+moves = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+shifted = torch.stack([padded[:, 1 + dy:9 + dy, 1 + dx:9 + dx] for dy, dx in moves]).reshape(5, -1, 64)
+
+torch.manual_seed(1)
+net = torch.nn.Sequential(torch.nn.Linear(64, 128), torch.nn.ReLU(), torch.nn.Linear(128, 10))
+optimizer = torch.optim.SGD(net.parameters(), lr=1.0)
+history = []
+for step in range(1, 1001):
+    inputs = shifted[torch.randint(0, 5, (len(train),)), torch.arange(len(train))]
+    optimizer.zero_grad()
+    loss = torch.nn.functional.cross_entropy(net(inputs), y[train])
+    loss.backward()
+    optimizer.step()
+    if step % 10 == 0:
+        with torch.no_grad():
+            history.append({"step": step, "validation_loss": torch.nn.functional.cross_entropy(net(X[valid]), y[valid]).item()})
+history = pd.DataFrame(history).set_index("step")
+print(history["validation_loss"].idxmin(), round(history["validation_loss"].min(), 3), round(history["validation_loss"].iloc[-1], 3))
+```
+
+###
+
+With shifted copies, the best validation loss falls to about 0.070, and it is still falling at step 1,000. *Dataset augmentation* creates new training examples by transforming old ones in ways that should not change the answer, and the chapter calls more data the best way to generalize better.
+
+### Exercise 9
+
+Change the code to train all three networks, plain, with dropout, and on shifted copies, and keep their validation losses in one data frame, `curves`, with one column per network and one row per check. Show each column's lowest value. Render.
+
+In the R Terminal, run `show_file("work.qmd")`. CP/CR.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-9
+#| echo: false
+learnr2::question(
+  "Change the code to train all three networks, plain, with dropout, and on shifted copies, and keep their validation losses in one data frame, curves, with one column per network and one row per check. Show each column's lowest value. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-9-answer
+#| echo: true
+digits = load_digits()
+X = torch.tensor(digits.data / 16, dtype=torch.float32)
+y = torch.tensor(digits.target)
+order = np.random.default_rng(1).permutation(len(y))
+train, valid = order[:1297], order[1297:]
+
+padded = torch.nn.functional.pad(X[train].reshape(-1, 8, 8), (1, 1, 1, 1))
+moves = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+shifted = torch.stack([padded[:, 1 + dy:9 + dy, 1 + dx:9 + dx] for dy, dx in moves]).reshape(5, -1, 64)
+
+def fit(dropout=0.0, augment=False):
+    torch.manual_seed(1)
+    net = torch.nn.Sequential(torch.nn.Linear(64, 128), torch.nn.ReLU(), torch.nn.Dropout(dropout), torch.nn.Linear(128, 10))
+    optimizer = torch.optim.SGD(net.parameters(), lr=1.0)
+    losses = {}
+    for step in range(1, 1001):
+        net.train()
+        inputs = shifted[torch.randint(0, 5, (len(train),)), torch.arange(len(train))] if augment else X[train]
+        optimizer.zero_grad()
+        torch.nn.functional.cross_entropy(net(inputs), y[train]).backward()
+        optimizer.step()
+        if step % 10 == 0:
+            net.eval()
+            with torch.no_grad():
+                losses[step] = torch.nn.functional.cross_entropy(net(X[valid]), y[valid]).item()
+    return pd.Series(losses)
+
+curves = pd.DataFrame({"No regularization": fit(), "Dropout": fit(dropout=0.5), "Shifted copies": fit(augment=True)})
+curves.min().round(3)
+```
+
+###
+
+The lowest validation loss is about 0.125 with no regularization, 0.096 with dropout, and 0.070 with shifted copies. The chapter warns that a comparison like this is fair only when every method gets the same augmentation, since augmentation alone can make a weaker method look better.
+
+### Exercise 10
+
+Start a new chunk that plots the three validation curves in `curves` against the training step. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-10
+#| echo: false
+learnr2::question(
+  "Start a new chunk that plots the three validation curves in curves against the training step. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-10-answer
+#| echo: true
+#| fig-alt: "Line plot of validation loss against training step from 0 to 1,000 for three digit classifiers, with losses starting between 1 and 1.7, falling steeply in the first 200 steps, and then crowding together near 0.1 at the bottom of the plot."
+curves.plot()
+plt.show()
+```
+
+###
+
+The first steps, with losses above 1, take up most of the plot, and the three curves crowd together near 0.1 at the bottom. The differences that matter are in that bottom strip, where the plain network's curve turns upward and the other two keep falling.
+
+### Exercise 11
+
+Finish the plot. Show validation losses from 0 to 0.4, and mark each curve's lowest point. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show validation losses from 0 to 0.4, and mark each curve's lowest point. Add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: early-stopping-dropout-and-augmentation-11-answer
+#| echo: true
+#| fig-alt: "Finished line plot of validation loss against training step for three digit classifiers, showing that training on shifted copies of the images reaches the lowest validation loss, almost half that of the plain network, with dropout in between and the plain network's loss rising after step 410."
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name in curves.columns:
+    line, = ax.plot(curves.index, curves[name], linewidth=2, label=name)
+    ax.plot(curves[name].idxmin(), curves[name].min(), marker="o", color=line.get_color())
+ax.set_ylim(0, 0.4)
+fig.suptitle("Validation Loss by Training Step for Three Digit Classifiers", fontsize=13, fontweight="bold", y=0.98)
+ax.set_title("Shifted copies cut the best validation loss almost in half, and dropout by about a fifth", fontsize=10, color="#444444", pad=10)
+ax.set_xlabel("Full-batch gradient descent step")
+ax.set_ylabel("Validation cross-entropy")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.legend(frameon=False)
+fig.text(0.01, 0.01, "Source: scikit-learn digits, 1,297 training and 500 validation images, seed 1; dots mark each lowest loss", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+plt.show()
+```
+
+###
+
+Early stopping alone would have saved the plain network at step 410, the blue dot, before its validation loss began to rise. The remedies also combine, and the chapter notes that early stopping is often used together with other regularizers.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: early-stopping-dropout-and-augmentation-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows validation loss over 1,000 training steps for three digit classifiers. Training on shifted copies of the images reaches the lowest loss, almost half the plain network's, dropout comes second, and the plain network's loss bottoms out near step 400 and then rises.
+
+###
+
+The chapter shows that for a simple quadratic cost, stopping after a number of steps acts like weight decay with a strength of about 1 over the learning rate times the number of steps. Stopping early and penalizing large weights are two routes to the same smaller solution.
+
+## Summary
+
+This tutorial covered [Chapter 7: Regularization for Deep Learning](https://www.deeplearningbook.org/contents/regularization.html) from [*Deep Learning*](https://www.deeplearningbook.org) by Ian Goodfellow, Yoshua Bengio, and Aaron Courville. You used **NumPy**, **pandas**, **Matplotlib**, **scikit-learn**, and **PyTorch** to shrink regression weights with L2 and L1 penalties, stopped training at the right moment, trained a network with dropout, and enlarged a training set with shifted copies of its images.
+
+For dropout itself, the chapter's main source is [Srivastava and others, "Dropout: A Simple Way to Prevent Neural Networks from Overfitting"](https://jmlr.org/papers/v15/srivastava14a.html), free in the *Journal of Machine Learning Research*. For the code, see the **scikit-learn** guide to [linear models](https://scikit-learn.org/stable/modules/linear_model.html), which covers ridge regression and the LASSO.
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `regularization` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your regularization repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/regularization/blob/main/work.qmd
+```
+
+###
+
+Several of the chapter's other strategies share one idea with your shifted digits: build into training a change that should not alter the answer. Adversarial training does it with tiny worst-case nudges to each input, and label smoothing does it by softening the 0 and 1 targets so the network never chases certainty.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running this command in the bash Terminal: quarto publish gh-pages work.qmd Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/regularization/work.html
+```
+
+###
+
+Regularization decides which solution training should prefer, and optimization decides whether training finds it. Chapter 8 turns to the algorithms that do the finding, from minibatch gradient descent to momentum and Adam.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "regularization")
+```
